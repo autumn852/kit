@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -26,9 +27,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,86 +55,111 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.autumn852.kit.KitViewModel
+import dev.autumn852.kit.core.Activity
+import dev.autumn852.kit.core.CalorieMath
 import dev.autumn852.kit.core.Goals
 import dev.autumn852.kit.core.Mood
 import dev.autumn852.kit.core.Onboarding
+import dev.autumn852.kit.core.Pace
+import dev.autumn852.kit.core.Profile
+import dev.autumn852.kit.core.Sex
+import dev.autumn852.kit.core.Units
 import dev.autumn852.kit.notify.Nudges
 import dev.autumn852.kit.ui.fox.FoxView
+import kotlinx.serialization.json.Json
+import java.text.NumberFormat
+import kotlin.math.roundToInt
+
+private const val HELLO = "hello"
+private const val ABOUT = "about"
+private const val GOAL = "goal"
+private const val ACTIVITY = "activity"
+private const val HEALTH = "health"
+private const val PLAN = "plan"
+
+private val profileJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
 /**
- * A short, friendly conversation with the fox: name it, a few plain questions answered with a tap or in
- * her own words, then a small plan she can adjust. No pitch, no paywall, nothing to sign up for.
+ * A short, friendly conversation with the fox: name it, a few basics for the calorie number, a goal,
+ * a few skippable health questions that keep the plan safe, then quick daily-care questions answered
+ * with a tap or in her own words, and finally a plan she can adjust. No pitch, no paywall.
  */
 @Composable
 fun OnboardingScreen(vm: KitViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
-    var foxName by rememberSaveable { mutableStateOf(settings?.foxName?.takeIf { settings?.onboarded == false && it != "Maple" }.orEmpty()) }
+    val context = LocalContext.current
+    var foxName by rememberSaveable { mutableStateOf(settings?.foxName?.takeIf { it != "Maple" }.orEmpty()) }
     // Answers survive the app being closed mid-way: saved as "id\u0000answer" strings.
     var answerList by rememberSaveable { mutableStateOf(listOf<String>()) }
     val answers: Map<String, String> = answerList.associate { it.substringBefore('\u0000') to it.substringAfter('\u0000') }
-    var step by rememberSaveable { mutableStateOf("hello") }
+    var profileText by rememberSaveable {
+        mutableStateOf(profileJson.encodeToString(Profile.serializer(), settings?.profile ?: Profile()))
+    }
+    val profile = runCatching { profileJson.decodeFromString(Profile.serializer(), profileText) }.getOrDefault(Profile())
+    fun setProfile(p: Profile) { profileText = profileJson.encodeToString(Profile.serializer(), p) }
+
+    var step by rememberSaveable { mutableStateOf(HELLO) }
     var showKeyDialog by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    // Whatever she picks in the system prompt, her answer stands; Settings can turn nudges on later.
+    // Whatever she picks in Android's prompt, her answer stands; Settings can turn nudges on later.
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     val name = foxName.trim().ifBlank { "your fox" }
-    val questions = Onboarding.questions(name).filter { Onboarding.shouldAsk(it.id, answers) }
+    val questions = Onboarding.questions(name)
+    val order = listOf(HELLO, ABOUT, GOAL, ACTIVITY, HEALTH) + questions.map { it.id } + PLAN
+
+    fun next() { step = order.getOrElse(order.indexOf(step) + 1) { PLAN } }
+    fun back() { order.indexOf(step).takeIf { it > 0 }?.let { step = order[it - 1] } }
 
     fun answer(id: String, value: String) {
         if (id == Onboarding.NUDGES && value == Onboarding.CHIP_NUDGES_YES && Nudges.needsPermission(context)) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         answerList = answerList.filterNot { it.substringBefore('\u0000') == id } + "$id\u0000$value"
-        val next = Onboarding.questions(name)
-            .filter { Onboarding.shouldAsk(it.id, answers + (id to value)) }
-            .map { it.id }
-            .let { ids -> ids.getOrNull(ids.indexOf(id) + 1) }
-        step = next ?: "plan"
+        next()
     }
 
-    fun back() {
-        val ids = listOf("hello") + questions.map { it.id } + "plan"
-        val i = ids.indexOf(step)
-        if (i > 0) step = ids[i - 1]
-    }
-
-    BackHandler(enabled = step != "hello", onBack = ::back)
+    BackHandler(enabled = step != HELLO, onBack = ::back)
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (step != "hello") {
+            if (step != HELLO) {
                 IconButton(onClick = ::back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
             }
         }
         FoxView(
-            mood = if (step == "plan") Mood.JOYFUL else Mood.CONTENT,
+            mood = if (step == PLAN) Mood.JOYFUL else Mood.CONTENT,
             accessories = emptySet(),
             hopKey = step,
-            modifier = Modifier.size(170.dp),
+            modifier = Modifier.size(150.dp),
         )
         Spacer(Modifier.height(12.dp))
 
         AnimatedContent(targetState = step, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "step") { current ->
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 when (current) {
-                    "hello" -> HelloStep(
-                        foxName = foxName,
-                        onNameChange = { foxName = it.take(20) },
-                        onNext = { step = questions.first().id },
-                        onAddKey = { showKeyDialog = true },
-                    )
-                    "plan" -> PlanStep(vm, answers, foxName.trim().ifBlank { "Maple" })
+                    HELLO -> HelloStep(foxName, { foxName = it.take(20) }, ::next) { showKeyDialog = true }
+                    ABOUT -> AboutStep(profile, ::setProfile, ::next)
+                    GOAL -> GoalStep(profile, ::setProfile, ::next)
+                    ACTIVITY -> {
+                        Bubble("How active is a normal day for you?")
+                        Spacer(Modifier.height(16.dp))
+                        Activity.entries.forEach { a ->
+                            ChoiceButton(a.label, selected = profile.activity == a) { setProfile(profile.copy(activity = a)); next() }
+                        }
+                    }
+                    HEALTH -> HealthStep(profile, ::setProfile, ::next)
+                    PLAN -> PlanStep(vm, answers, profile, foxName.trim().ifBlank { "Maple" })
                     else -> questions.firstOrNull { it.id == current }?.let { q ->
-                        QuestionStep(q.prompt, q.chips, q.textHint, q.skippable, answers[q.id]) { answer(q.id, it) }
+                        QuestionStep(q.prompt, q.chips, q.textHint, answers[q.id]) { answer(q.id, it) }
                     }
                 }
             }
@@ -165,24 +197,100 @@ private fun HelloStep(foxName: String, onNameChange: (String) -> Unit, onNext: (
 }
 
 @Composable
+private fun AboutStep(profile: Profile, onChange: (Profile) -> Unit, onNext: () -> Unit) {
+    val (ft0, in0) = profile.heightCm?.let { Units.cmToFeetInches(it) } ?: (null to null)
+    var age by rememberSaveable { mutableStateOf(profile.ageYears?.toString().orEmpty()) }
+    var feet by rememberSaveable { mutableStateOf(ft0?.toString().orEmpty()) }
+    var inches by rememberSaveable { mutableStateOf(in0?.toString().orEmpty()) }
+    var pounds by rememberSaveable { mutableStateOf(profile.weightKg?.let { Units.kgToLb(it).roundToInt().toString() }.orEmpty()) }
+
+    Bubble("To work out a daily calorie number that fits you, I need a few basics. They stay on this phone.")
+    Spacer(Modifier.height(16.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        NumberInput("Age", age, Modifier.weight(1f)) { age = it.take(3) }
+        NumberInput("Weight (lb)", pounds, Modifier.weight(1.4f), decimal = true) { pounds = it.take(5) }
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        NumberInput("Height (ft)", feet, Modifier.weight(1f)) { feet = it.take(1) }
+        NumberInput("and (in)", inches, Modifier.weight(1f)) { inches = it.take(2) }
+    }
+    Spacer(Modifier.height(14.dp))
+    Text("For the calorie formula, which fits best?", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Sex.entries.forEach { s ->
+            FilterChip(selected = profile.sex == s, onClick = { onChange(profile.copy(sex = s)) }, label = { Text(s.label) })
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    val ready = age.toIntOrNull() != null && feet.toIntOrNull() != null && pounds.toDoubleOrNull() != null
+    BigButton("Next", enabled = ready) {
+        onChange(
+            profile.copy(
+                ageYears = age.toIntOrNull(),
+                heightCm = Units.feetInchesToCm(feet.toIntOrNull() ?: 0, (inches.toIntOrNull() ?: 0).coerceIn(0, 11)),
+                weightKg = pounds.toDoubleOrNull()?.let { Units.lbToKg(it) },
+            ),
+        )
+        onNext()
+    }
+    TextButton(onClick = onNext) { Text("Skip for now") }
+}
+
+@Composable
+private fun GoalStep(profile: Profile, onChange: (Profile) -> Unit, onNext: () -> Unit) {
+    var goal by rememberSaveable { mutableStateOf(profile.goalWeightKg?.let { Units.kgToLb(it).roundToInt().toString() }.orEmpty()) }
+    Bubble("What weight would you like to work toward? Any pace is a good pace.")
+    Spacer(Modifier.height(16.dp))
+    NumberInput("Goal weight (lb)", goal, Modifier.fillMaxWidth(), decimal = true) { goal = it.take(5) }
+    Spacer(Modifier.height(12.dp))
+    Text("How fast feels right?", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth())
+    Spacer(Modifier.height(6.dp))
+    Pace.entries.forEach { p ->
+        ChoiceButton(p.label, selected = profile.pace == p) { onChange(profile.copy(pace = p)) }
+    }
+    Spacer(Modifier.height(12.dp))
+    BigButton("Next", enabled = goal.toDoubleOrNull() != null) {
+        onChange(profile.copy(goalWeightKg = goal.toDoubleOrNull()?.let { Units.lbToKg(it) }))
+        onNext()
+    }
+    TextButton(onClick = { onChange(profile.copy(goalWeightKg = null)); onNext() }) { Text("Skip, I just want to keep steady") }
+}
+
+@Composable
+private fun HealthStep(profile: Profile, onChange: (Profile) -> Unit, onNext: () -> Unit) {
+    var doctor by rememberSaveable { mutableStateOf(profile.doctorNote.orEmpty()) }
+    Bubble("A few health questions, so the plan is safe for you. Skip anything you like. Your answers stay on this phone.")
+    Spacer(Modifier.height(12.dp))
+    ToggleRow("I'm pregnant or breastfeeding", profile.pregnantOrBreastfeeding) { onChange(profile.copy(pregnantOrBreastfeeding = it)) }
+    ToggleRow("I have diabetes, or take medicine that affects appetite or blood sugar", profile.diabetesOrMeds) { onChange(profile.copy(diabetesOrMeds = it)) }
+    ToggleRow("I've had a hard time with disordered eating", profile.eatingDisorderHistory) { onChange(profile.copy(eatingDisorderHistory = it)) }
+    Spacer(Modifier.height(8.dp))
+    OutlinedTextField(
+        value = doctor,
+        onValueChange = { doctor = it.take(300) },
+        label = { Text("Anything a doctor has told you about food or weight? (optional)") },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(14.dp))
+    BigButton("Next") {
+        onChange(profile.copy(doctorNote = doctor.trim().ifBlank { null }))
+        onNext()
+    }
+}
+
+@Composable
 private fun QuestionStep(
     prompt: String,
     chips: List<String>,
     textHint: String,
-    skippable: Boolean,
     previous: String?,
     onAnswer: (String) -> Unit,
 ) {
     var text by rememberSaveable(prompt) { mutableStateOf(previous?.takeIf { it !in chips }.orEmpty()) }
     Bubble(prompt)
     Spacer(Modifier.height(16.dp))
-    chips.forEach { chip ->
-        OutlinedButton(
-            onClick = { onAnswer(chip) },
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).height(56.dp),
-            shape = RoundedCornerShape(18.dp),
-        ) { Text(chip, style = MaterialTheme.typography.titleMedium) }
-    }
+    chips.forEach { chip -> ChoiceButton(chip, selected = previous == chip) { onAnswer(chip) } }
     if (textHint.isNotEmpty()) {
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
@@ -198,15 +306,16 @@ private fun QuestionStep(
             BigButton("Next", onClick = { onAnswer(text.trim()) })
         }
     }
-    if (skippable) {
-        TextButton(onClick = { onAnswer(Onboarding.CHIP_NO_TARGET) }) { Text("Skip") }
-    }
 }
 
 @Composable
-private fun PlanStep(vm: KitViewModel, answers: Map<String, String>, foxName: String) {
+private fun PlanStep(vm: KitViewModel, answers: Map<String, String>, profile: Profile, foxName: String) {
+    val plan = remember(profile) { vm.planFor(profile) }
     var goals by remember { mutableStateOf<Goals?>(null) }
-    LaunchedEffect(answers) { goals = vm.goalsFrom(answers, foxName) }
+    LaunchedEffect(answers) {
+        val g = vm.goalsFrom(answers, foxName)
+        goals = g.copy(calorieTarget = plan.target, showNumbers = !plan.suggestHideNumbers)
+    }
     val g = goals
     if (g == null) {
         Bubble("Let me think about a plan for us...")
@@ -214,8 +323,43 @@ private fun PlanStep(vm: KitViewModel, answers: Map<String, String>, foxName: St
         CircularProgressIndicator()
         return
     }
+    val fmt = remember { NumberFormat.getIntegerInstance() }
     Bubble("Here's a little plan for us. We can change it any time.")
     Spacer(Modifier.height(16.dp))
+
+    val target = g.calorieTarget
+    if (target != null) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("About ${fmt.format(target)} calories a day", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                val goalLb = profile.goalWeightKg?.let { Units.kgToLb(it).roundToInt() }
+                val maintenance = plan.maintenance
+                val sub = if (plan.losing && target == plan.target && goalLb != null) {
+                    "That's about ${formatPace(plan.lbPerWeek)} a week toward $goalLb lb."
+                } else if (maintenance != null && target < maintenance) {
+                    "That's ${fmt.format(maintenance - target)} under your maintenance of ${fmt.format(maintenance)}."
+                } else "That's about what your body uses in a day."
+                Text(sub, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalIconButton(onClick = { goals = g.copy(calorieTarget = CalorieMath.clampTarget(target - 50, profile.sex, plan.maintenance)) }) {
+                        Icon(Icons.Rounded.Remove, contentDescription = "Fewer calories")
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    FilledTonalIconButton(onClick = { goals = g.copy(calorieTarget = CalorieMath.clampTarget(target + 50, profile.sex, plan.maintenance)) }) {
+                        Icon(Icons.Rounded.Add, contentDescription = "More calories")
+                    }
+                }
+            }
+        }
+    }
+    plan.notes.forEach { note ->
+        Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+    }
+    Spacer(Modifier.height(12.dp))
     Stepper("Meals", g.mealsPerDay, 1..6, { goals = g.copy(mealsPerDay = it) })
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Count snacks too", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
@@ -224,19 +368,11 @@ private fun PlanStep(vm: KitViewModel, answers: Map<String, String>, foxName: St
     Stepper("Glasses of water", g.waterGlasses, 1..16, { goals = g.copy(waterGlasses = it) })
     Stepper("Short breaks", g.restBreaks, 1..8, { goals = g.copy(restBreaks = it) })
     Stepper("Bits of movement", g.moveTimes, 1..6, { goals = g.copy(moveTimes = it) })
-    if (g.showNumbers && (g.calorieTarget != null || g.proteinTargetG != null)) {
-        val parts = listOfNotNull(g.calorieTarget?.let { "about $it calories" }, g.proteinTargetG?.let { "$it g protein" })
-        Text(
-            "Aiming for ${parts.joinToString(" and ")} a day.",
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(vertical = 8.dp),
-        )
-    }
     Text(
         buildString {
-            append(if (g.showNumbers) "I'll show calories and nutrients when you log food." else "I'll keep it simple: no numbers, just me.")
+            append(if (g.showNumbers) "I'll show calories and nutrients when you log food." else "I'll keep the numbers out of sight to start. You can turn them on in Settings.")
             if (Onboarding.wantsNudges(answers)) append(" And I'll give you a gentle nudge now and then.")
+            append(" Missed a log or had a big day? That's okay. We just keep going.")
         },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -244,27 +380,59 @@ private fun PlanStep(vm: KitViewModel, answers: Map<String, String>, foxName: St
         modifier = Modifier.padding(vertical = 8.dp),
     )
     Spacer(Modifier.height(8.dp))
-    BigButton("Sounds good", onClick = { vm.finishOnboarding(foxName, g, Onboarding.wantsNudges(answers)) })
+    BigButton("Sounds good", onClick = { vm.finishOnboarding(foxName, g, Onboarding.wantsNudges(answers), profile) })
+}
+
+fun formatPace(lbPerWeek: Double): String = when {
+    lbPerWeek < 0.75 -> "half a pound"
+    lbPerWeek < 1.25 -> "a pound"
+    else -> "a pound and a half"
 }
 
 @Composable
 private fun Bubble(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleLarge,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth(),
+    Text(text, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+}
+
+@Composable
+private fun ChoiceButton(label: String, selected: Boolean, onClick: () -> Unit) {
+    if (selected) {
+        Button(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).height(56.dp), shape = RoundedCornerShape(18.dp)) {
+            Text(label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        }
+    } else {
+        OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).height(56.dp), shape = RoundedCornerShape(18.dp)) {
+            Text(label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun NumberInput(label: String, value: String, modifier: Modifier, decimal: Boolean = false, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { v -> onChange(v.filter { it.isDigit() || (decimal && it == '.') }) },
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number, imeAction = ImeAction.Next),
+        modifier = modifier,
     )
 }
 
 @Composable
 private fun BigButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth().height(60.dp),
-        shape = RoundedCornerShape(20.dp),
-    ) { Text(label, style = MaterialTheme.typography.titleMedium) }
+    Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(20.dp)) {
+        Text(label, style = MaterialTheme.typography.titleMedium)
+    }
 }
 
 @Composable
@@ -277,12 +445,7 @@ private fun KeyDialog(onSave: (String) -> Unit, onDismiss: () -> Unit) {
             Column {
                 Text("Used to estimate food from photos and to read answers written in your own words. Stored encrypted on this phone.")
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    key, { key = it.trim() },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    placeholder = { Text("Paste the key") },
-                )
+                OutlinedTextField(key, { key = it.trim() }, singleLine = true, visualTransformation = PasswordVisualTransformation(), placeholder = { Text("Paste the key") })
             }
         },
         confirmButton = { TextButton(onClick = { onSave(key) }, enabled = key.length > 20) { Text("Save") } },

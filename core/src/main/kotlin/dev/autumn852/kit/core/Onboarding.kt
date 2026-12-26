@@ -14,19 +14,14 @@ object Onboarding {
     const val WATER = "water"
     const val REST = "rest"
     const val MOVE = "move"
-    const val NUMBERS = "numbers"
-    const val TARGETS = "targets"
     const val NUDGES = "nudges"
 
-    const val CHIP_SHOW_NUMBERS = "Show me the numbers"
-    const val CHIP_KEEP_SIMPLE = "Keep it simple"
-    const val CHIP_NO_TARGET = "No number, just help me eat regularly"
     const val CHIP_NUDGES_YES = "Yes please"
     const val CHIP_NUDGES_NO = "No thanks"
 
     val nameSuggestions = listOf("Maple", "Ember", "Juniper", "Biscuit")
 
-    /** Questions in order. [TARGETS] is only asked when she wants to see numbers. */
+    /** The tap-or-type questions, in order. Body, goal and health questions are forms in the app. */
     fun questions(foxName: String): List<Question> = listOf(
         Question(
             MEALS,
@@ -49,19 +44,6 @@ object Onboarding {
             listOf("Walks", "Stretching", "Dancing", "Not much right now"),
         ),
         Question(
-            NUMBERS,
-            "When you log food, want to see calories and nutrients, or keep it simple with just $foxName?",
-            listOf(CHIP_SHOW_NUMBERS, CHIP_KEEP_SIMPLE),
-            textHint = "",
-        ),
-        Question(
-            TARGETS,
-            "Is there a daily calorie or protein number you're aiming for? It's totally fine to skip this.",
-            listOf(CHIP_NO_TARGET),
-            textHint = "For example: about 1800 calories",
-            skippable = true,
-        ),
-        Question(
             NUDGES,
             "Want me to give you a gentle nudge when I'm hungry or thirsty? Never at night, and never more than three a day.",
             listOf(CHIP_NUDGES_YES, CHIP_NUDGES_NO),
@@ -71,8 +53,8 @@ object Onboarding {
 
     fun wantsNudges(answers: Map<String, String>): Boolean = answers[NUDGES] == CHIP_NUDGES_YES
 
-    fun shouldAsk(questionId: String, answers: Map<String, String>): Boolean =
-        questionId != TARGETS || answers[NUMBERS] != CHIP_KEEP_SIMPLE
+    @Suppress("UNUSED_PARAMETER")
+    fun shouldAsk(questionId: String, answers: Map<String, String>): Boolean = true
 }
 
 /**
@@ -126,28 +108,7 @@ object LocalGoalReader {
         answers[Onboarding.MOVE]?.let { a ->
             g = g.copy(moveTimes = firstNumber(a)?.toInt()?.takeIf { it <= 6 } ?: 1)
         }
-        answers[Onboarding.NUMBERS]?.let { a -> g = g.copy(showNumbers = a != Onboarding.CHIP_KEEP_SIMPLE) }
-        if (g.showNumbers) {
-            answers[Onboarding.TARGETS]?.takeIf { it != Onboarding.CHIP_NO_TARGET }?.let { a -> g = readTargets(a, g) }
-        }
         return g.sane()
-    }
-
-    internal fun readTargets(text: String, goals: Goals): Goals {
-        var g = goals
-        val lower = text.lowercase()
-        // Look at each number with the words right after it.
-        Regex("""(\d{1,2}[,.]?\d{3}|\d{2,4})\s*(k?cal\w*|g\b|grams?\b|protein)?""").findAll(lower).forEach { m ->
-            val value = m.groupValues[1].replace(",", "").replace(".", "").toIntOrNull() ?: return@forEach
-            val unit = m.groupValues[2]
-            val after = lower.substring(m.range.last + 1).take(20)
-            when {
-                unit.startsWith("g") || unit.startsWith("gram") || unit == "protein" || after.trimStart().startsWith("protein") ->
-                    g = g.copy(proteinTargetG = value)
-                unit.contains("cal") || value >= 800 -> g = g.copy(calorieTarget = value)
-            }
-        }
-        return g
     }
 
     private fun firstNumber(text: String): Double? =

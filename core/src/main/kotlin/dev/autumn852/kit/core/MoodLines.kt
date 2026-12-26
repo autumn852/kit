@@ -52,9 +52,10 @@ object MoodLines {
         val options = if (firstTime) listOf(
             "Hi! I'm {name}. Whenever you take care of yourself, you take care of me too.",
         ) else listOf(
-            "Hi again! {name} is so happy to see you.",
-            "There you are! {name} saved you a spot.",
-            "{name} perks up the moment you open the app. Welcome back!",
+            "Hi again! {name} is so happy to see you. No catching up needed, let's just do the next thing.",
+            "There you are! {name} saved you a spot. Missed logs don't matter here.",
+            "{name} perks up the moment you open the app. Welcome back, whenever is always fine.",
+            "You're back! {name} isn't counting days, only happy ones.",
         )
         return options[Math.floorMod(seed, options.size)].replace("{name}", name)
     }

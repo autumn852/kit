@@ -62,6 +62,8 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
     val fox by vm.fox.collectAsStateWithLifecycle()
     val warmth by vm.warmth.collectAsStateWithLifecycle()
     val reaction by vm.reaction.collectAsStateWithLifecycle()
+    val forgiveness by vm.forgiveness.collectAsStateWithLifecycle()
+    val today by vm.today.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var restSheet by remember { mutableStateOf(false) }
 
@@ -116,6 +118,26 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(16.dp),
                 )
             }
+        }
+
+        forgiveness?.let { line ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            ) {
+                Text(line, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(14.dp))
+            }
+        }
+
+        val target = s.goals.calorieTarget
+        if (s.goals.showNumbers && target != null) {
+            val left = target - today.calories
+            Text(
+                if (left >= 0) "About $left calories left today" else "A little over today, and that's okay",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 12.dp),
+            )
         }
 
         Spacer(Modifier.height(14.dp))

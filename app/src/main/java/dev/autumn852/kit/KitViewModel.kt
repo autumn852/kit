@@ -5,6 +5,14 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.autumn852.kit.core.Accessory
+import dev.autumn852.kit.core.CalorieMath
+import dev.autumn852.kit.core.CaloriePlan
+import dev.autumn852.kit.core.Forgiveness
+import dev.autumn852.kit.core.Profile
+import dev.autumn852.kit.core.TrendPoint
+import dev.autumn852.kit.core.WeightEntry
+import dev.autumn852.kit.core.WeightTrend
+import dev.autumn852.kit.data.WeightEntity
 import dev.autumn852.kit.core.CareKind
 import dev.autumn852.kit.core.ClaudeResult
 import dev.autumn852.kit.core.ClaudeService
@@ -59,6 +67,7 @@ data class WarmthInfo(val warmth: Int, val unlocked: List<Accessory>, val next: 
 class KitViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as KitApp
     private val dao = app.database.care()
+    private val weightDao = app.database.weights()
     private val store = app.settingsStore
     private val vault = app.keyVault
     private val zone: ZoneId get() = ZoneId.systemDefault()
@@ -99,6 +108,23 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayInfo(emptyList(), emptyMap(), 0, 0, 0, 0))
 
+    /** Yesterday's number of logs, for the "fresh page" forgiveness line. */
+    private val yesterdayCount = combine(recent, minuteTicker) { events, now ->
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val start = today.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        events.count { it.timeMillis in start until end }
+    }
+
+    val forgiveness: StateFlow<String?> = combine(settings, today, yesterdayCount, dao.lastTime(), minuteTicker) { s, t, y, last, now ->
+        if (s == null) null
+        else Forgiveness.line(s.foxName, now, zone, last, y, s.goals, t.calories, Instant.ofEpochMilli(now).atZone(zone).dayOfYear)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val weights: StateFlow<List<TrendPoint>> = weightDao.all()
+        .map { list -> WeightTrend.trend(list.map { WeightEntry(it.timeMillis, it.kg) }) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val warmth: StateFlow<WarmthInfo> = dao.counts().map { rows ->
         val counts = rows.mapNotNull { r -> runCatching { CareKind.valueOf(r.kind) to r.n }.getOrNull() }.toMap()
         val w = FoxEngine.warmth(counts)
@@ -133,12 +159,13 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
         return id
     }
 
-    fun saveMeal(kind: CareKind, photo: File?, estimate: MealEstimate?, note: String?) {
+    fun saveMeal(kind: CareKind, photo: File?, estimate: MealEstimate?, note: String?, timeMillis: Long = System.currentTimeMillis()) {
         viewModelScope.launch {
+            val before = today.value.calories
             val id = dao.insert(
                 CareEntity(
                     kind = kind.name,
-                    timeMillis = System.currentTimeMillis(),
+                    timeMillis = timeMillis,
                     foodName = estimate?.name?.takeIf { it.isNotBlank() },
                     calories = estimate?.calories,
                     proteinG = estimate?.proteinG,
@@ -148,7 +175,68 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
                     note = note?.takeIf { it.isNotBlank() },
                 ),
             )
-            react(id, kind)
+            val s = settings.value
+            val target = s?.goals?.calorieTarget
+            val after = before + (estimate?.calories ?: 0)
+            if (s != null && s.goals.showNumbers && target != null && before <= target && after > target) {
+                _reaction.value = Reaction(id, kind, Forgiveness.overTargetReaction(s.foxName, id.toInt()))
+                viewModelScope.launch {
+                    delay(5_000)
+                    if (_reaction.value?.id == id) _reaction.value = null
+                }
+            } else {
+                react(id, kind)
+            }
+        }
+    }
+
+    /** Log something she forgot, at the time it happened. */
+    fun logAt(kind: CareKind, timeMillis: Long, calories: Int?, name: String?) {
+        viewModelScope.launch {
+            dao.insert(
+                CareEntity(
+                    kind = kind.name,
+                    timeMillis = timeMillis,
+                    foodName = name?.takeIf { it.isNotBlank() },
+                    calories = calories,
+                ),
+            )
+        }
+    }
+
+    /** Fix a logged entry: no history kept, no judgment, it's just corrected. */
+    fun update(entity: CareEntity) {
+        viewModelScope.launch { dao.update(entity) }
+    }
+
+    // ---- Weight and calorie plan ----
+
+    fun logWeight(lb: Double) {
+        viewModelScope.launch {
+            weightDao.insert(WeightEntity(timeMillis = System.currentTimeMillis(), kg = dev.autumn852.kit.core.Units.lbToKg(lb)))
+        }
+    }
+
+    fun deleteWeight(timeMillis: Long) {
+        viewModelScope.launch {
+            weightDao.allOnce().firstOrNull { it.timeMillis == timeMillis }?.let { weightDao.delete(it.id) }
+        }
+    }
+
+    fun planFor(profile: Profile): CaloriePlan = CalorieMath.plan(profile)
+
+    fun setProfile(profile: Profile) {
+        viewModelScope.launch { store.setProfile(profile) }
+    }
+
+    /** Recomputes the calorie target from the profile, using the latest weight trend if there is one. */
+    fun recalculateTarget() {
+        viewModelScope.launch {
+            val s = settings.value ?: return@launch
+            val latest = weights.value.lastOrNull()?.trendKg
+            val profile = if (latest != null) s.profile.copy(weightKg = latest) else s.profile
+            store.setProfile(profile)
+            CalorieMath.plan(profile).target?.let { store.setGoals(s.goals.copy(calorieTarget = it)) }
         }
     }
 
@@ -222,8 +310,13 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Settings ----
 
-    fun finishOnboarding(foxName: String, goals: Goals, nudges: Boolean) {
-        viewModelScope.launch { store.finishOnboarding(foxName.trim().ifBlank { "Maple" }, goals, nudges) }
+    fun finishOnboarding(foxName: String, goals: Goals, nudges: Boolean, profile: Profile) {
+        viewModelScope.launch {
+            profile.weightKg?.let { kg ->
+                if (weightDao.allOnce().isEmpty()) weightDao.insert(WeightEntity(timeMillis = System.currentTimeMillis(), kg = kg))
+            }
+            store.finishOnboarding(foxName.trim().ifBlank { "Maple" }, goals, nudges, profile)
+        }
     }
 
     fun setNudges(on: Boolean) {
@@ -282,6 +375,12 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
                 goals = s.goals,
                 warmth = warmth.value.warmth,
                 events = events,
+                weights = weightDao.allOnce().map {
+                    dev.autumn852.kit.core.ExportWeight(
+                        time = Instant.ofEpochMilli(it.timeMillis).atZone(zone).toOffsetDateTime().toString(),
+                        lb = Math.round(dev.autumn852.kit.core.Units.kgToLb(it.kg) * 10) / 10.0,
+                    )
+                },
             )
             getApplication<Application>().contentResolver.openOutputStream(target)?.use {
                 it.write(ExportJson.encode(bundle).toByteArray())

@@ -4,7 +4,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -19,6 +18,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -59,10 +59,13 @@ private val tabs = listOf(
 private fun KitRoot(vm: KitViewModel = viewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val s = settings
-    when {
-        s == null -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
-        !s.onboarded -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { OnboardingScreen(vm) }
-        else -> MainScaffold(vm)
+    // A Surface sets the text color for everything inside it, so text is readable in dark mode too.
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
+        when {
+            s == null -> Box(Modifier.fillMaxSize())
+            !s.onboarded -> OnboardingScreen(vm)
+            else -> MainScaffold(vm)
+        }
     }
 }
 

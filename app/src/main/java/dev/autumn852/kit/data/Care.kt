@@ -10,6 +10,9 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.autumn852.kit.core.CareEvent
 import dev.autumn852.kit.core.CareKind
 import kotlinx.coroutines.flow.Flow
@@ -33,6 +36,28 @@ val CareEntity.careKind: CareKind get() = CareKind.valueOf(kind)
 fun CareEntity.toEvent() = CareEvent(careKind, timeMillis)
 
 data class KindCount(val kind: String, val n: Int)
+
+@Entity(tableName = "weights", indices = [Index("timeMillis")])
+data class WeightEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val timeMillis: Long,
+    val kg: Double,
+)
+
+@Dao
+interface WeightDao {
+    @Query("SELECT * FROM weights ORDER BY timeMillis")
+    fun all(): Flow<List<WeightEntity>>
+
+    @Query("SELECT * FROM weights ORDER BY timeMillis")
+    suspend fun allOnce(): List<WeightEntity>
+
+    @Insert
+    suspend fun insert(entity: WeightEntity): Long
+
+    @Query("DELETE FROM weights WHERE id = :id")
+    suspend fun delete(id: Long)
+}
 
 @Dao
 interface CareDao {
@@ -60,16 +85,28 @@ interface CareDao {
     @Insert
     suspend fun insert(entity: CareEntity): Long
 
+    @Update
+    suspend fun update(entity: CareEntity)
+
     @Query("DELETE FROM care WHERE id = :id")
     suspend fun delete(id: Long)
 }
 
-@Database(entities = [CareEntity::class], version = 1, exportSchema = false)
+@Database(entities = [CareEntity::class, WeightEntity::class], version = 2, exportSchema = false)
 abstract class KitDatabase : RoomDatabase() {
     abstract fun care(): CareDao
+    abstract fun weights(): WeightDao
 
     companion object {
+        /** Version 2 adds weigh-ins. Keeps everything logged on 0.1.3. */
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `weights` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timeMillis` INTEGER NOT NULL, `kg` REAL NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_weights_timeMillis` ON `weights` (`timeMillis`)")
+            }
+        }
+
         fun create(context: Context): KitDatabase =
-            Room.databaseBuilder(context, KitDatabase::class.java, "kit.db").build()
+            Room.databaseBuilder(context, KitDatabase::class.java, "kit.db").addMigrations(MIGRATION_1_2).build()
     }
 }

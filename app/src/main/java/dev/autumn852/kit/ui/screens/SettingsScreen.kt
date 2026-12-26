@@ -14,7 +14,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,6 +53,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.autumn852.kit.BuildConfig
 import dev.autumn852.kit.KitViewModel
+import dev.autumn852.kit.core.CalorieMath
+import dev.autumn852.kit.core.Pace
+import dev.autumn852.kit.core.Units
+import kotlin.math.roundToInt
 import dev.autumn852.kit.notify.Nudges
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -61,8 +72,6 @@ fun SettingsScreen(vm: KitViewModel) {
     val scope = rememberCoroutineScope()
 
     var name by rememberSaveable(s.foxName) { mutableStateOf(s.foxName) }
-    var calorieText by rememberSaveable(goals.calorieTarget) { mutableStateOf(goals.calorieTarget?.toString().orEmpty()) }
-    var proteinText by rememberSaveable(goals.proteinTargetG) { mutableStateOf(goals.proteinTargetG?.toString().orEmpty()) }
     var newKey by remember { mutableStateOf("") }
     var replacingKey by remember { mutableStateOf(false) }
 
@@ -126,37 +135,55 @@ fun SettingsScreen(vm: KitViewModel) {
             }
         }
 
-        Section("Food numbers") {
+        Section("Calorie plan") {
+            val profile = s.profile
+            val plan = remember(profile) { vm.planFor(profile) }
             SwitchRow("Show calories and nutrients", goals.showNumbers) { vm.setGoals(goals.copy(showNumbers = it)) }
-            if (goals.showNumbers) {
-                Text(
-                    "Optional daily numbers to aim for. Leave empty for none.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        calorieText, { calorieText = it.filter(Char::isDigit).take(4) },
-                        label = { Text("Calories") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        proteinText, { proteinText = it.filter(Char::isDigit).take(3) },
-                        label = { Text("Protein g") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f),
-                    )
+            val target = goals.calorieTarget
+            if (target != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Daily calories", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    FilledTonalIconButton(onClick = { vm.setGoals(goals.copy(calorieTarget = CalorieMath.clampTarget(target - 50, profile.sex, plan.maintenance))) }) {
+                        Icon(Icons.Rounded.Remove, contentDescription = "Fewer calories")
+                    }
+                    Text("$target", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 8.dp))
+                    FilledTonalIconButton(onClick = { vm.setGoals(goals.copy(calorieTarget = CalorieMath.clampTarget(target + 50, profile.sex, plan.maintenance))) }) {
+                        Icon(Icons.Rounded.Add, contentDescription = "More calories")
+                    }
                 }
-                val newCal = calorieText.toIntOrNull()
-                val newPro = proteinText.toIntOrNull()
-                if (newCal != goals.calorieTarget || newPro != goals.proteinTargetG) {
-                    TextButton(onClick = {
-                        vm.setGoals(goals.copy(calorieTarget = newCal, proteinTargetG = newPro))
-                        focus.clearFocus()
-                    }) { Text("Save numbers") }
+                plan.maintenance?.let {
+                    Text(
+                        "Your body uses about $it a day. Kit won't go below ${minOf(CalorieMath.floor(profile.sex), it)}.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
+            Text("Goal pace", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Pace.entries.forEach { p ->
+                    FilterChip(selected = profile.pace == p, onClick = { vm.setProfile(profile.copy(pace = p)) }, label = { Text(p.label.substringBefore(",")) })
+                }
+            }
+            var goalText by rememberSaveable(profile.goalWeightKg) {
+                mutableStateOf(profile.goalWeightKg?.let { Units.kgToLb(it).roundToInt().toString() }.orEmpty())
+            }
+            OutlinedTextField(
+                goalText, { goalText = it.filter { c -> c.isDigit() || c == '.' }.take(5) },
+                label = { Text("Goal weight (lb)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            val newGoal = goalText.toDoubleOrNull()?.let { Units.lbToKg(it) }
+            if (newGoal != profile.goalWeightKg && (goalText.isEmpty() || newGoal != null)) {
+                TextButton(onClick = { vm.setProfile(profile.copy(goalWeightKg = newGoal)); focus.clearFocus() }) { Text("Save goal weight") }
+            }
+            Button(onClick = { vm.recalculateTarget() }) { Text("Recalculate from my latest weight") }
+            Text(
+                "Uses your weight trend, goal, pace, activity and health answers. To change those answers, go through the welcome questions again below.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         Section("Photo estimates") {

@@ -16,6 +16,9 @@ data class ExportEvent(
 )
 
 @Serializable
+data class ExportWeight(val time: String, val lb: Double)
+
+@Serializable
 data class ExportBundle(
     val app: String = "Kit",
     val formatVersion: Int = 1,
@@ -24,6 +27,7 @@ data class ExportBundle(
     val goals: Goals,
     val warmth: Int,
     val events: List<ExportEvent>,
+    val weights: List<ExportWeight> = emptyList(),
 )
 
 object ExportJson {
