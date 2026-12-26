@@ -1,26 +1,28 @@
 package dev.autumn852.kit.core
 
-import com.anthropic.client.AnthropicClient
-import com.anthropic.client.okhttp.AnthropicOkHttpClient
-import com.anthropic.core.JsonValue
-import com.anthropic.errors.AnthropicIoException
-import com.anthropic.errors.AnthropicServiceException
-import com.anthropic.errors.PermissionDeniedException
-import com.anthropic.errors.RateLimitException
-import com.anthropic.errors.UnauthorizedException
-import com.anthropic.models.beta.AnthropicBeta
-import com.anthropic.models.beta.messages.BetaBase64ImageSource
-import com.anthropic.models.beta.messages.BetaContentBlockParam
-import com.anthropic.models.beta.messages.BetaImageBlockParam
-import com.anthropic.models.beta.messages.BetaJsonOutputFormat
-import com.anthropic.models.beta.messages.BetaMessage
-import com.anthropic.models.beta.messages.BetaOutputConfig
-import com.anthropic.models.beta.messages.BetaStopReason
-import com.anthropic.models.beta.messages.MessageCreateParams
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.Closeable
+import java.io.IOException
 import java.time.Duration
 import java.util.Base64
 
@@ -33,56 +35,57 @@ sealed interface ClaudeResult<out T> {
 /**
  * The only place the app talks to Claude. Two jobs: estimate a meal from a photo, and turn onboarding
  * answers written in her own words into goals. Blocking calls: run them on a background dispatcher.
+ *
+ * This calls the Messages API over HTTPS directly. The official Java SDK reads its JSON through Kotlin
+ * reflection, which breaks in Android release builds, while kotlinx.serialization needs no reflection.
  */
 class ClaudeService(
-    apiKey: String,
+    private val apiKey: String,
     private val model: String = DEFAULT_MODEL,
     /** Only for tests, which point the client at a local fake server. */
     baseUrl: String? = null,
 ) : Closeable {
 
-    private val client: AnthropicClient = AnthropicOkHttpClient.builder()
-        .apiKey(apiKey)
-        .maxRetries(2)
-        .timeout(Duration.ofSeconds(60))
-        .apply { if (baseUrl != null) baseUrl(baseUrl) }
+    private val endpoint = (baseUrl ?: "https://api.anthropic.com").trimEnd('/') + "/v1/messages"
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(Duration.ofSeconds(20))
+        .readTimeout(Duration.ofSeconds(90))
+        .writeTimeout(Duration.ofSeconds(30))
+        .callTimeout(Duration.ofSeconds(120))
         .build()
+
+    private val json = Json { ignoreUnknownKeys = true }
 
     /** The last unexpected error, so the app can log it in full. */
     @Volatile var lastError: Throwable? = null
         private set
 
-    private val json = Json { ignoreUnknownKeys = true }
-
     fun estimateMeal(jpeg: ByteArray, note: String?): ClaudeResult<MealEstimate> {
-        val image = BetaImageBlockParam.builder()
-            .source(
-                BetaBase64ImageSource.builder()
-                    .data(Base64.getEncoder().encodeToString(jpeg))
-                    .mediaType(BetaBase64ImageSource.MediaType.IMAGE_JPEG)
-                    .build(),
-            )
-            .build()
         val text = buildString {
             append("Please estimate this meal for my food log.")
             if (!note.isNullOrBlank()) append(" A note from me about it: ").append(note.trim())
         }
-        val params = baseParams(MEAL_SYSTEM, MEAL_SCHEMA)
-            .addUserMessageOfContentBlockParams(
-                listOf(BetaContentBlockParam.ofImage(image), BetaContentBlockParam.ofText(text)),
-            )
-            .build()
-        return call(params) { raw -> json.decodeFromString(MealEstimate.serializer(), raw) }
+        val content = buildJsonArray {
+            add(buildJsonObject {
+                put("type", "image")
+                putJsonObject("source") {
+                    put("type", "base64")
+                    put("media_type", "image/jpeg")
+                    put("data", Base64.getEncoder().encodeToString(jpeg))
+                }
+            })
+            add(buildJsonObject { put("type", "text"); put("text", text) })
+        }
+        return call(request(MEAL_SYSTEM, MEAL_SCHEMA, content)) { raw -> json.decodeFromString(MealEstimate.serializer(), raw) }
     }
 
     fun readGoals(answers: Map<String, String>, foxName: String): ClaudeResult<Goals> {
         val transcript = Onboarding.questions(foxName)
             .filter { answers.containsKey(it.id) && it.id != Onboarding.NUDGES }
             .joinToString("\n\n") { q -> "Q (${q.id}): ${q.prompt}\nA: ${answers.getValue(q.id)}" }
-        val params = baseParams(GOALS_SYSTEM, GOALS_SCHEMA)
-            .addUserMessageOfContentBlockParams(listOf(BetaContentBlockParam.ofText(transcript)))
-            .build()
-        return call(params) { raw ->
+        val content = buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", transcript) }) }
+        return call(request(GOALS_SYSTEM, GOALS_SCHEMA, content)) { raw ->
             val g = json.decodeFromString(GoalsJson.serializer(), raw)
             Goals(
                 mealsPerDay = g.mealsPerDay,
@@ -97,54 +100,43 @@ class ClaudeService(
         }
     }
 
-    private fun baseParams(system: String, schema: Map<String, Any>): MessageCreateParams.Builder {
-        val format = BetaJsonOutputFormat.builder()
-            .schema(
-                BetaJsonOutputFormat.Schema.builder()
-                    .apply { schema.forEach { (k, v) -> putAdditionalProperty(k, JsonValue.from(v)) } }
-                    .build(),
-            )
-            .build()
-        return MessageCreateParams.builder()
-            .model(model)
-            .maxTokens(4000L)
-            .system(system)
-            .outputConfig(
-                BetaOutputConfig.builder()
-                    .effort(BetaOutputConfig.Effort.LOW)
-                    .format(format)
-                    .build(),
-            )
-            // If the main model declines, the API retries on a fallback model by itself.
-            .addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01)
-            .fallbacksDefault()
-    }
-
-    private fun <T> call(params: MessageCreateParams, parse: (String) -> T): ClaudeResult<T> {
-        repeat(2) { attempt ->
-            val response: BetaMessage = try {
-                client.beta().messages().create(params)
-            } catch (e: UnauthorizedException) {
-                return ClaudeResult.Failed("The Claude key wasn't accepted. Check it in Settings.")
-            } catch (e: PermissionDeniedException) {
-                return ClaudeResult.Failed("The Claude key isn't allowed to do this. Check it in Settings.")
-            } catch (e: RateLimitException) {
-                return ClaudeResult.Failed("Claude is busy right now. Try again in a minute.")
-            } catch (e: AnthropicServiceException) {
-                return ClaudeResult.Failed("Claude couldn't help just now (error ${e.statusCode()}).")
-            } catch (e: AnthropicIoException) {
-                return ClaudeResult.Failed("Couldn't reach Claude. Check your connection.")
-            } catch (e: VirtualMachineError) {
-                throw e
-            } catch (e: Throwable) {
-                // Anything else (for example a reflection problem in a shrunk build) must never crash
-                // the app. The class name helps with fixing it; the app logs the full error.
-                lastError = e
-                return ClaudeResult.Failed("Something went wrong talking to Claude (${e.javaClass.simpleName}).")
+    /** The request body: one user turn, structured JSON output, low effort, server-side fallback. */
+    private fun request(system: String, schema: Map<String, Any>, content: JsonArray): String = buildJsonObject {
+        put("model", model)
+        put("max_tokens", 4000)
+        put("system", system)
+        putJsonArray("messages") {
+            add(buildJsonObject { put("role", "user"); put("content", content) })
+        }
+        putJsonObject("output_config") {
+            put("effort", "low")
+            putJsonObject("format") {
+                put("type", "json_schema")
+                put("schema", toJson(schema))
             }
-            when (response.stopReason().orElse(null)) {
-                BetaStopReason.END_TURN -> {
-                    val raw = response.content().mapNotNull { it.text().orElse(null)?.text() }.lastOrNull()
+        }
+        // If the main model declines, the API retries on a fallback model by itself.
+        put("fallbacks", "default")
+    }.toString()
+
+    private fun <T> call(body: String, parse: (String) -> T): ClaudeResult<T> {
+        var schemaRetried = false
+        var attempt = 0
+        while (true) {
+            attempt++
+            val response: JsonObject = when (val r = post(body)) {
+                is Posted.Ok -> r.body
+                is Posted.Retry -> if (attempt <= MAX_RETRIES) {
+                    Thread.sleep(r.waitMillis ?: (1000L shl (attempt - 1)))
+                    continue
+                } else return ClaudeResult.Failed(r.message)
+                is Posted.Fail -> return ClaudeResult.Failed(r.message)
+            }
+            when (response["stop_reason"]?.jsonPrimitive?.contentOrNull) {
+                "end_turn" -> {
+                    val raw = response["content"]?.jsonArray
+                        ?.mapNotNull { block -> block.jsonObject.takeIf { it["type"]?.jsonPrimitive?.contentOrNull == "text" } }
+                        ?.lastOrNull()?.get("text")?.jsonPrimitive?.contentOrNull
                         ?: return ClaudeResult.Failed("Claude sent back an empty answer.")
                     return try {
                         ClaudeResult.Ok(parse(raw))
@@ -154,17 +146,79 @@ class ClaudeService(
                     }
                 }
                 // The output didn't fit the schema. Discard it; one fresh try often works.
-                BetaStopReason.SCHEMA_ENFORCEMENT_FAILED -> if (attempt == 1) {
-                    return ClaudeResult.Failed("Claude's answer couldn't be read.")
-                }
-                BetaStopReason.REFUSAL -> return ClaudeResult.Failed("Claude couldn't help with this one.")
+                "schema_enforcement_failed" -> if (!schemaRetried) {
+                    schemaRetried = true
+                    attempt = 0
+                } else return ClaudeResult.Failed("Claude's answer couldn't be read.")
+                "refusal" -> return ClaudeResult.Failed("Claude couldn't help with this one.")
                 else -> return ClaudeResult.Failed("Claude's answer was cut short.")
             }
         }
-        return ClaudeResult.Failed("Claude's answer couldn't be read.")
     }
 
-    override fun close() = client.close()
+    private sealed interface Posted {
+        data class Ok(val body: JsonObject) : Posted
+        data class Retry(val message: String, val waitMillis: Long?) : Posted
+        data class Fail(val message: String) : Posted
+    }
+
+    private fun post(body: String): Posted {
+        val req = Request.Builder()
+            .url(endpoint)
+            .header("x-api-key", apiKey)
+            .header("anthropic-version", API_VERSION)
+            .header("anthropic-beta", FALLBACK_BETA)
+            .header("content-type", "application/json")
+            .post(body.toRequestBody(JSON_TYPE))
+            .build()
+        return try {
+            http.newCall(req).execute().use { res ->
+                val text = res.body?.string().orEmpty()
+                when (res.code) {
+                    200 -> Posted.Ok(json.parseToJsonElement(text).jsonObject)
+                    401 -> Posted.Fail("The Claude key wasn't accepted. Check it in Settings.")
+                    403 -> Posted.Fail("The Claude key isn't allowed to do this. Check it in Settings.")
+                    429 -> Posted.Retry("Claude is busy right now. Try again in a minute.", retryAfter(res.header("retry-after")))
+                    408, 409, 500, 502, 503, 504, 529 -> Posted.Retry("Claude couldn't help just now (error ${res.code}). Try again soon.", retryAfter(res.header("retry-after")))
+                    else -> {
+                        lastError = IOException("HTTP ${res.code}: ${errorMessage(text)}")
+                        Posted.Fail("Claude couldn't help just now (error ${res.code}).")
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            lastError = e
+            Posted.Retry("Couldn't reach Claude. Check your connection.", null)
+        } catch (e: VirtualMachineError) {
+            throw e
+        } catch (e: Throwable) {
+            // Anything else must never crash the app. The class name helps with fixing it.
+            lastError = e
+            Posted.Fail("Something went wrong talking to Claude (${e.javaClass.simpleName}).")
+        }
+    }
+
+    private fun retryAfter(header: String?): Long? =
+        header?.toDoubleOrNull()?.let { (it * 1000).toLong().coerceIn(500L, 20_000L) }
+
+    private fun errorMessage(text: String): String = runCatching {
+        json.parseToJsonElement(text).jsonObject["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
+    }.getOrNull() ?: text.take(200)
+
+    private fun toJson(value: Any?): JsonElement = when (value) {
+        null -> JsonNull
+        is String -> JsonPrimitive(value)
+        is Number -> JsonPrimitive(value)
+        is Boolean -> JsonPrimitive(value)
+        is Map<*, *> -> JsonObject(value.entries.associate { (k, v) -> k.toString() to toJson(v) })
+        is List<*> -> JsonArray(value.map { toJson(it) })
+        else -> error("Unsupported schema value: $value")
+    }
+
+    override fun close() {
+        http.dispatcher.executorService.shutdown()
+        http.connectionPool.evictAll()
+    }
 
     @Serializable
     private data class GoalsJson(
@@ -179,6 +233,11 @@ class ClaudeService(
     )
 
     companion object {
+        private const val API_VERSION = "2026-10-21"
+        private const val FALLBACK_BETA = "server-side-fallback-2026-07-01"
+        private const val MAX_RETRIES = 2
+        private val JSON_TYPE = "application/json".toMediaType()
+
         /** Current Sonnet: plenty for meal photos and goal reading, at about half the cost of Opus. */
         const val DEFAULT_MODEL = "claude-sonnet-5-6"
 

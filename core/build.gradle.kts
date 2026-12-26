@@ -17,9 +17,8 @@ kotlin {
 dependencies {
     api(libs.kotlinx.coroutines.core)
     api(libs.kotlinx.serialization.json)
-    implementation(libs.anthropic.java)
-    // Keep kotlin-reflect (used by the SDK through Jackson) on the same version as the Kotlin stdlib.
-    implementation(libs.kotlin.reflect)
+    // Claude is called over plain HTTPS; no reflection, so release builds can't break it.
+    implementation(libs.okhttp)
     testImplementation(libs.junit)
 }
 
