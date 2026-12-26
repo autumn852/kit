@@ -4,6 +4,9 @@ name: Build food list
 # app/src/main/assets/foods.tsv, and commits that to the branch it ran on.
 on:
   workflow_dispatch:
+  push:
+    branches: [next-build]
+    paths: [tools/build_foods.py, .github/workflows/foods.yml]
 
 permissions:
   contents: write
