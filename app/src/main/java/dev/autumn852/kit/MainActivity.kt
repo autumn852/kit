@@ -32,6 +32,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import dev.autumn852.kit.data.Settings
 import dev.autumn852.kit.ui.screens.FoxScreen
 import dev.autumn852.kit.ui.screens.MealScreen
 import dev.autumn852.kit.ui.screens.OnboardingScreen
@@ -64,6 +65,8 @@ private fun KitRoot(vm: KitViewModel = viewModel()) {
         when {
             s == null -> Box(Modifier.fillMaxSize())
             !s.onboarded -> OnboardingScreen(vm)
+            // Updated from an older version: ask only the new questions, keep the fox and the logs.
+            s.onboardingVersion < Settings.CURRENT_ONBOARDING -> OnboardingScreen(vm, catchUp = true)
             else -> MainScaffold(vm)
         }
     }

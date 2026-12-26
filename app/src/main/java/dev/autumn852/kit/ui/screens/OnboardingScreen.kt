@@ -77,6 +77,7 @@ import java.text.NumberFormat
 import kotlin.math.roundToInt
 
 private const val HELLO = "hello"
+private const val WHATS_NEW = "whats_new"
 private const val ABOUT = "about"
 private const val GOAL = "goal"
 private const val ACTIVITY = "activity"
@@ -91,10 +92,12 @@ private val profileJson = Json { ignoreUnknownKeys = true; encodeDefaults = true
  * with a tap or in her own words, and finally a plan she can adjust. No pitch, no paywall.
  */
 @Composable
-fun OnboardingScreen(vm: KitViewModel) {
+fun OnboardingScreen(vm: KitViewModel, catchUp: Boolean = false) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var foxName by rememberSaveable { mutableStateOf(settings?.foxName?.takeIf { it != "Maple" }.orEmpty()) }
+    var foxName by rememberSaveable {
+        mutableStateOf(if (catchUp) settings?.foxName.orEmpty() else settings?.foxName?.takeIf { it != "Maple" }.orEmpty())
+    }
     // Answers survive the app being closed mid-way: saved as "id\u0000answer" strings.
     var answerList by rememberSaveable { mutableStateOf(listOf<String>()) }
     val answers: Map<String, String> = answerList.associate { it.substringBefore('\u0000') to it.substringAfter('\u0000') }
@@ -104,14 +107,18 @@ fun OnboardingScreen(vm: KitViewModel) {
     val profile = runCatching { profileJson.decodeFromString(Profile.serializer(), profileText) }.getOrDefault(Profile())
     fun setProfile(p: Profile) { profileText = profileJson.encodeToString(Profile.serializer(), p) }
 
-    var step by rememberSaveable { mutableStateOf(HELLO) }
+    var step by rememberSaveable { mutableStateOf(if (catchUp) WHATS_NEW else HELLO) }
     var showKeyDialog by remember { mutableStateOf(false) }
     // Whatever she picks in Android's prompt, her answer stands; Settings can turn nudges on later.
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     val name = foxName.trim().ifBlank { "your fox" }
     val questions = Onboarding.questions(name)
-    val order = listOf(HELLO, ABOUT, GOAL, ACTIVITY, HEALTH) + questions.map { it.id } + PLAN
+    val order = if (catchUp) {
+        listOf(WHATS_NEW, ABOUT, GOAL, ACTIVITY, HEALTH, Onboarding.NUDGES, PLAN)
+    } else {
+        listOf(HELLO, ABOUT, GOAL, ACTIVITY, HEALTH) + questions.map { it.id } + PLAN
+    }
 
     fun next() { step = order.getOrElse(order.indexOf(step) + 1) { PLAN } }
     fun back() { order.indexOf(step).takeIf { it > 0 }?.let { step = order[it - 1] } }
@@ -124,14 +131,14 @@ fun OnboardingScreen(vm: KitViewModel) {
         next()
     }
 
-    BackHandler(enabled = step != HELLO, onBack = ::back)
+    BackHandler(enabled = step != order.first(), onBack = ::back)
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (step != HELLO) {
+            if (step != order.first()) {
                 IconButton(onClick = ::back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
             }
         }
@@ -147,6 +154,18 @@ fun OnboardingScreen(vm: KitViewModel) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 when (current) {
                     HELLO -> HelloStep(foxName, { foxName = it.take(20) }, ::next) { showKeyDialog = true }
+                    WHATS_NEW -> {
+                        Bubble("Hi again! I've learned a few new tricks, like helping with a daily calorie number and your weight trend. I just need a few quick answers.")
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Everything you've logged is still here, and I'm still $name.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        BigButton("Let's go", onClick = ::next)
+                    }
                     ABOUT -> AboutStep(profile, ::setProfile, ::next)
                     GOAL -> GoalStep(profile, ::setProfile, ::next)
                     ACTIVITY -> {
@@ -157,7 +176,7 @@ fun OnboardingScreen(vm: KitViewModel) {
                         }
                     }
                     HEALTH -> HealthStep(profile, ::setProfile, ::next)
-                    PLAN -> PlanStep(vm, answers, profile, foxName.trim().ifBlank { "Maple" })
+                    PLAN -> PlanStep(vm, answers, profile, foxName.trim().ifBlank { "Maple" }, if (catchUp) settings?.goals else null)
                     else -> questions.firstOrNull { it.id == current }?.let { q ->
                         QuestionStep(q.prompt, q.chips, q.textHint, answers[q.id]) { answer(q.id, it) }
                     }
@@ -309,11 +328,11 @@ private fun QuestionStep(
 }
 
 @Composable
-private fun PlanStep(vm: KitViewModel, answers: Map<String, String>, profile: Profile, foxName: String) {
+private fun PlanStep(vm: KitViewModel, answers: Map<String, String>, profile: Profile, foxName: String, existingGoals: Goals?) {
     val plan = remember(profile) { vm.planFor(profile) }
     var goals by remember { mutableStateOf<Goals?>(null) }
     LaunchedEffect(answers) {
-        val g = vm.goalsFrom(answers, foxName)
+        val g = existingGoals ?: vm.goalsFrom(answers, foxName)
         goals = g.copy(calorieTarget = plan.target, showNumbers = !plan.suggestHideNumbers)
     }
     val g = goals

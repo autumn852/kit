@@ -3,6 +3,7 @@ package dev.autumn852.kit.data
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -20,7 +21,14 @@ data class Settings(
     val hiddenAccessories: Set<Accessory>,
     val nudges: Boolean,
     val profile: Profile,
-)
+    /** Which version of the welcome questions she has answered. Older installs get the new ones only. */
+    val onboardingVersion: Int,
+) {
+    companion object {
+        /** 2 added body, goal and health questions for the calorie plan, and nudges. */
+        const val CURRENT_ONBOARDING = 2
+    }
+}
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
@@ -34,6 +42,7 @@ class SettingsStore(private val context: Context) {
         val hidden = stringSetPreferencesKey("hidden_accessories")
         val nudges = booleanPreferencesKey("nudges")
         val profile = stringPreferencesKey("profile")
+        val onboardingVersion = intPreferencesKey("onboarding_version")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { p ->
@@ -44,12 +53,14 @@ class SettingsStore(private val context: Context) {
             hiddenAccessories = p[Keys.hidden].orEmpty().mapNotNull { n -> Accessory.entries.firstOrNull { it.name == n } }.toSet(),
             nudges = p[Keys.nudges] ?: false,
             profile = p[Keys.profile]?.let { runCatching { json.decodeFromString(Profile.serializer(), it) }.getOrNull() } ?: Profile(),
+            onboardingVersion = p[Keys.onboardingVersion] ?: 1,
         )
     }
 
     suspend fun finishOnboarding(foxName: String, goals: Goals, nudges: Boolean, profile: Profile) {
         context.dataStore.edit {
             it[Keys.profile] = json.encodeToString(Profile.serializer(), profile)
+            it[Keys.onboardingVersion] = Settings.CURRENT_ONBOARDING
             it[Keys.nudges] = nudges
             it[Keys.foxName] = foxName
             it[Keys.goals] = json.encodeToString(Goals.serializer(), goals.sane())
