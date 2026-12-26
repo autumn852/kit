@@ -76,6 +76,7 @@ fun TodayScreen(vm: KitViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val today by vm.today.collectAsStateWithLifecycle()
     val weights by vm.weights.collectAsStateWithLifecycle()
+    val balance by vm.balance.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf<CareEntity?>(null) }
     var editing by remember { mutableStateOf<CareEntity?>(null) }
     var addingMissed by remember { mutableStateOf(false) }
@@ -92,7 +93,8 @@ fun TodayScreen(vm: KitViewModel) {
         item { Text("Today", style = MaterialTheme.typography.headlineSmall) }
 
         if (goals.showNumbers) {
-            item { CalorieCard(today.calories, today.proteinG, today.carbsG, today.fatG, goals, fmt) }
+            item { CalorieCard(today.calories, today.proteinG, today.carbsG, today.fatG, goals.copy(calorieTarget = goals.calorieTarget?.plus(today.exerciseCounted)), fmt) }
+            if (balance.isNotEmpty()) item { BalanceCard(balance, s.exerciseShare, fmt) }
         }
 
         item {
@@ -466,4 +468,55 @@ private fun SmallNumber(label: String, value: String, modifier: Modifier, onChan
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = modifier,
     )
+}
+
+
+/** Today's burn and deficit, then the last week. Kind words whichever way a day went. */
+@Composable
+private fun BalanceCard(days: List<dev.autumn852.kit.core.DayBalance>, share: Double, fmt: NumberFormat) {
+    val today = days.last()
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                if (today.deficit >= 0) "About ${fmt.format(today.deficit)} calories under so far" else "About ${fmt.format(-today.deficit)} over today, and that's okay",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            val moved = if (today.exerciseBurn > 0) " + ${fmt.format(today.exerciseCounted)} from moving" else ""
+            Text(
+                "Burned about ${fmt.format(today.burned)} (${fmt.format(today.baseBurn)} everyday$moved), ate ${fmt.format(today.eaten)}.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (today.exerciseBurn > 0 && share < 1.0) {
+                Text(
+                    "Movement counts at ${(share * 100).toInt()}% of the estimate, since burn estimates run high. You can change that in Settings.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            val past = days.dropLast(1).filter { it.meals > 0 }
+            if (past.isNotEmpty()) {
+                Text("This week", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                past.reversed().forEach { d ->
+                    val day = d.date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
+                    val line = if (d.deficit >= 0) "${fmt.format(d.deficit)} under" else "${fmt.format(-d.deficit)} over"
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(day, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(48.dp))
+                        Text("ate ${fmt.format(d.eaten)}, burned ${fmt.format(d.burned)}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Text(line, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                Text(
+                    "Days with only a few meals logged will look like a big deficit. That's just missing logs.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+    }
 }

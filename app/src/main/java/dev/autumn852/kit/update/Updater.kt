@@ -61,6 +61,28 @@ object Updater {
         }.getOrNull()
     }
 
+    /** The latest release whatever its version, for reinstalling the same build (debug). */
+    suspend fun latest(): UpdateInfo? = withContext(Dispatchers.IO) {
+        runCatching {
+            val conn = (URL(LATEST).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "Kit-Android")
+            }
+            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            conn.disconnect()
+            val tag = json.getString("tag_name")
+            val assets = json.getJSONArray("assets")
+            var apkUrl: String? = null
+            for (i in 0 until assets.length()) {
+                val a = assets.getJSONObject(i)
+                if (a.getString("name").endsWith(".apk")) apkUrl = a.getString("browser_download_url")
+            }
+            apkUrl?.let { UpdateInfo(tag.substringAfterLast('.').toIntOrNull() ?: 0, tag.removePrefix("v"), it) }
+        }.getOrNull()
+    }
+
     /** Blocking download on IO, reporting progress from 0 to 1. */
     suspend fun download(context: Context, info: UpdateInfo, onProgress: (Float) -> Unit): File? = withContext(Dispatchers.IO) {
         runCatching {

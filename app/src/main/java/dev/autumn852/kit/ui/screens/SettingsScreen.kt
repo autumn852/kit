@@ -45,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -229,6 +230,35 @@ fun SettingsScreen(vm: KitViewModel) {
             )
         }
 
+        Section("Movement and burn") {
+            Text(
+                "Your everyday burn, without workouts. Logged movement is added on top, so pick how active your days are without it.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val base = s.baseActivity ?: s.profile.activity
+            dev.autumn852.kit.core.Activity.entries.forEach { a ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.RadioButton(selected = a == base, onClick = { vm.setBaseActivity(a) })
+                    Text(a.label, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+            var share by remember(s.exerciseShare) { mutableStateOf(s.exerciseShare.toFloat()) }
+            Text("Count logged movement at ${(share * 100).roundToInt()}% of the estimate", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
+            Slider(
+                value = share,
+                onValueChange = { share = (it * 4).roundToInt() / 4f },
+                onValueChangeFinished = { vm.setExerciseShare(share.toDouble()) },
+                valueRange = 0f..1f,
+                steps = 3,
+            )
+            Text(
+                "Burn estimates usually run high, so half is a safe start.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         Section("Photo estimates") {
             Text(
                 "Kit uses Claude to estimate food from photos, about 1 cent per photo. The key is stored encrypted on this phone.",
@@ -297,11 +327,17 @@ fun SettingsScreen(vm: KitViewModel) {
             }
         }
 
+        // Tapping the version seven times shows the debug tools, so they can't be hit by accident.
+        var versionTaps by rememberSaveable { mutableStateOf(0) }
+        if (versionTaps >= 7) DebugSection(vm, onExport = { exporter.launch("kit-export-${LocalDate.now()}.json") })
         Text(
             "Kit ${BuildConfig.VERSION_NAME}",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
+            modifier = Modifier.align(Alignment.CenterHorizontally).clickable {
+                versionTaps++
+                if (versionTaps == 7) Toast.makeText(context, "Debug tools are open, above.", Toast.LENGTH_SHORT).show()
+            }.padding(8.dp),
         )
         Spacer(Modifier.height(8.dp))
     }

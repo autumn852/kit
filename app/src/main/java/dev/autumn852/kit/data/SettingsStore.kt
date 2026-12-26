@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.autumn852.kit.core.Accessory
+import dev.autumn852.kit.core.Activity
 import dev.autumn852.kit.core.Drink
 import dev.autumn852.kit.core.Goals
 import dev.autumn852.kit.core.Profile
@@ -36,6 +37,10 @@ data class Settings(
     val trailHideNumber: Boolean,
     /** The start of the trail week she last walked or skipped, so the invite shows once a week. */
     val trailDoneWeek: LocalDate?,
+    /** Everyday activity without workouts, for the daily burn once exercise is logged. Null: the onboarding answer. */
+    val baseActivity: Activity?,
+    /** How much of logged exercise counts toward the day's burn. Burn estimates run high, so half by default. */
+    val exerciseShare: Double,
 ) {
     fun credit(drink: Drink): Double = drinkCredits[drink] ?: drink.credit
 
@@ -62,6 +67,8 @@ class SettingsStore(private val context: Context) {
         val trailDay = intPreferencesKey("trail_day")
         val trailHide = booleanPreferencesKey("trail_hide_number")
         val trailDone = stringPreferencesKey("trail_done_week")
+        val baseActivity = stringPreferencesKey("base_activity")
+        val exerciseShare = androidx.datastore.preferences.core.doublePreferencesKey("exercise_share")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { p ->
@@ -84,7 +91,22 @@ class SettingsStore(private val context: Context) {
             // People who asked to keep numbers out of sight get the trail without the number unless they change it.
             trailHideNumber = p[Keys.trailHide] ?: !(p[Keys.goals]?.let { runCatching { json.decodeFromString(Goals.serializer(), it) }.getOrNull() } ?: Goals()).showNumbers,
             trailDoneWeek = p[Keys.trailDone]?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+            baseActivity = p[Keys.baseActivity]?.let { n -> Activity.entries.firstOrNull { it.name == n } },
+            exerciseShare = p[Keys.exerciseShare] ?: 0.5,
         )
+    }
+
+    suspend fun setBaseActivity(a: Activity) {
+        context.dataStore.edit { it[Keys.baseActivity] = a.name }
+    }
+
+    suspend fun setExerciseShare(share: Double) {
+        context.dataStore.edit { it[Keys.exerciseShare] = share.coerceIn(0.0, 1.0) }
+    }
+
+    /** Debug: forget everything stored here. */
+    suspend fun clearAll() {
+        context.dataStore.edit { it.clear() }
     }
 
     suspend fun setTrailDay(day: DayOfWeek) {

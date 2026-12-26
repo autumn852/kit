@@ -59,6 +59,9 @@ interface WeightDao {
     @Insert
     suspend fun insert(entity: WeightEntity): Long
 
+    @Query("DELETE FROM weights")
+    suspend fun deleteAll()
+
     @Query("DELETE FROM weights WHERE id = :id")
     suspend fun delete(id: Long)
 }
@@ -73,6 +76,9 @@ interface CareDao {
 
     @Query("SELECT * FROM care WHERE foodName IS NOT NULL AND (kind = 'MEAL' OR kind = 'SNACK') ORDER BY timeMillis DESC LIMIT 80")
     fun recentMeals(): Flow<List<CareEntity>>
+
+    @Query("DELETE FROM care")
+    suspend fun deleteAll()
 
     @Query("SELECT kind, COUNT(*) AS n FROM care GROUP BY kind")
     fun counts(): Flow<List<KindCount>>

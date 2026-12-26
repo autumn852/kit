@@ -41,5 +41,8 @@ class TrailRecapTest {
         assertTrue(hidden.none { it.big.contains("lb") })
         assertEquals("Thank you", lost.last().title)
         assertTrue(WeeklyRecap.build(emptyList(), "Maple", zone, null, false, null).size == 2)
+        val moved = WeeklyRecap.build(listOf(RecapEvent(CareKind.MOVE, at(23, 17), burned = 180)), "Maple", zone, null, false, null, weeklyDeficit = -300)
+        assertTrue(moved.any { it.big == "180 calories" })
+        assertTrue(moved.none { it.title == "On the days you logged" })
     }
 }

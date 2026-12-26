@@ -54,6 +54,13 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import dev.autumn852.kit.core.RecapCard
+import dev.autumn852.kit.core.Balance
+import dev.autumn852.kit.core.BalanceEntry
+import dev.autumn852.kit.core.DayBalance
+import dev.autumn852.kit.core.Exercise
+import dev.autumn852.kit.core.ExerciseGuess
+import dev.autumn852.kit.core.Exercises
+import dev.autumn852.kit.core.LocalExerciseReader
 import dev.autumn852.kit.core.Food
 import dev.autumn852.kit.core.FoodDb
 import dev.autumn852.kit.core.OpenFoodFacts
@@ -69,7 +76,11 @@ data class TodayInfo(
     val counts: Map<CareKind, Int>,
     /** Drinks so far, in glasses of water (a can of Coke Zero counts for most of one). */
     val drinks: Double,
+    /** Food and drink eaten, in calories. */
     val calories: Int,
+    /** Calories burned in logged exercise, and the share of it that counts toward the day. */
+    val exerciseBurn: Int = 0,
+    val exerciseCounted: Int = 0,
     val proteinG: Int,
     val carbsG: Int,
     val fatG: Int,
@@ -135,19 +146,22 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
         else FoxEngine.state(events.map { it.toEvent() }, s.goals, s.foxName, now, zone, last)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val today: StateFlow<TodayInfo> = combine(recent, minuteTicker) { events, now ->
+    val today: StateFlow<TodayInfo> = combine(recent, minuteTicker, settings) { events, now, s ->
         val start = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
         val list = events.filter { it.timeMillis >= start }
+        val burn = list.filter { it.careKind == CareKind.MOVE }.sumOf { it.calories ?: 0 }
         TodayInfo(
             entries = list,
             counts = list.groupingBy { it.careKind }.eachCount(),
             drinks = list.filter { it.careKind == CareKind.WATER }.sumOf { it.credit ?: 1.0 },
-            calories = list.sumOf { it.calories ?: 0 },
+            calories = list.filter { it.careKind != CareKind.MOVE }.sumOf { it.calories ?: 0 },
+            exerciseBurn = burn,
+            exerciseCounted = Math.round(burn * (s?.exerciseShare ?: 0.5)).toInt(),
             proteinG = list.sumOf { it.proteinG ?: 0 },
             carbsG = list.sumOf { it.carbsG ?: 0 },
             fatG = list.sumOf { it.fatG ?: 0 },
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayInfo(emptyList(), emptyMap(), 0.0, 0, 0, 0, 0))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayInfo(emptyList(), emptyMap(), 0.0, 0, proteinG = 0, carbsG = 0, fatG = 0))
 
     /** Yesterday's number of logs, for the "fresh page" forgiveness line. */
     private val yesterdayCount = combine(recent, minuteTicker) { events, now ->
@@ -253,7 +267,9 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun weeklyRecap(): List<RecapCard> = withContext(Dispatchers.IO) {
         val s = settings.value ?: return@withContext emptyList()
         val since = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
-        val events = dao.sinceOnce(since).map { RecapEvent(it.careKind, it.timeMillis, it.credit ?: 1.0) }
+        val rows = dao.sinceOnce(since)
+        val events = rows.map { RecapEvent(it.careKind, it.timeMillis, it.credit ?: 1.0, if (it.careKind == CareKind.MOVE) it.calories ?: 0 else 0) }
+        val loggedDeficit = balance.value.filter { it.meals >= 2 }.sumOf { it.deficit }
         val points = WeightTrend.trend(weightDao.allOnce().map { WeightEntry(it.timeMillis, it.kg) })
         val info = trailInfo(points, s, System.currentTimeMillis())
         WeeklyRecap.build(
@@ -263,6 +279,7 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
             weeklyChangeKg = WeightTrend.weeklyChangeKg(points),
             hideWeight = s.trailHideNumber,
             trailProgress = info.progress.takeIf { info.hasGoal },
+            weeklyDeficit = loggedDeficit.takeIf { s.goals.showNumbers },
         )
     }
 
@@ -471,6 +488,106 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             delay(4_000)
             if (_reaction.value?.id == id) _reaction.value = null
+        }
+    }
+
+    // ---- Movement and the daily balance ----
+
+    /** Weight for burn math: the latest trend, else the onboarding weight, else a middling 75 kg. */
+    private fun weightKg(s: Settings?): Double = weights.value.lastOrNull()?.trendKg ?: s?.profile?.weightKg ?: 75.0
+
+    /** Everyday burn without workouts: maintenance at her non-exercise activity level. */
+    private fun baseBurn(s: Settings): Int? {
+        val profile = s.profile.copy(activity = s.baseActivity ?: s.profile.activity, weightKg = weightKg(s))
+        return CalorieMath.plan(profile).maintenance
+    }
+
+    private val weekWindow = minuteTicker
+        .map { now -> Instant.ofEpochMilli(now).atZone(zone).toLocalDate().minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli() }
+        .distinctUntilChanged()
+
+    /** The last seven days, oldest first, with what was eaten and burned. Null without a profile to estimate from. */
+    val balance: StateFlow<List<DayBalance>> = combine(weekWindow.flatMapLatest { dao.since(it) }, settings, weights) { events, s, _ ->
+        if (s == null) return@combine emptyList()
+        val base = baseBurn(s) ?: return@combine emptyList()
+        val today = Instant.now().atZone(zone).toLocalDate()
+        Balance.days(
+            events.map { BalanceEntry(it.careKind, it.timeMillis, it.calories ?: 0) },
+            base, s.exerciseShare, zone, (6 downTo 0).map { today.minusDays(it.toLong()) },
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** What she did and for how long: Claude reads it when there's a key, otherwise the built-in reader. */
+    suspend fun readExercise(text: String): ExerciseGuess = withContext(Dispatchers.IO) {
+        val local = LocalExerciseReader.read(text)
+        try {
+            val c = claude() ?: return@withContext local
+            when (val r = c.readExercise(text)) {
+                is ClaudeResult.Ok -> r.value
+                is ClaudeResult.Failed -> local.also { c.lastError?.let { e -> android.util.Log.e("KitClaude", r.message, e) } }
+            }
+        } catch (e: VirtualMachineError) {
+            throw e
+        } catch (e: Throwable) {
+            local
+        }
+    }
+
+    fun exerciseCalories(exercise: Exercise, minutes: Int): Int = Exercises.calories(exercise, minutes, weightKg(settings.value))
+
+    suspend fun logExercise(exercise: Exercise, minutes: Int, calories: Int?, words: String?): Long {
+        val label = if (exercise.id == "other" && !words.isNullOrBlank()) words.trim().take(40) else exercise.label
+        val id = dao.insert(
+            CareEntity(
+                kind = CareKind.MOVE.name,
+                timeMillis = System.currentTimeMillis(),
+                foodName = "$label, $minutes min",
+                calories = calories?.takeIf { it > 0 },
+                note = words?.takeIf { it.isNotBlank() },
+            ),
+        )
+        react(id, CareKind.MOVE)
+        return id
+    }
+
+    fun setBaseActivity(a: dev.autumn852.kit.core.Activity) {
+        viewModelScope.launch { store.setBaseActivity(a) }
+    }
+
+    fun setExerciseShare(share: Double) {
+        viewModelScope.launch { store.setExerciseShare(share) }
+    }
+
+    // ---- Debug tools ----
+
+    suspend fun testClaude(): String = withContext(Dispatchers.IO) {
+        val c = claude() ?: return@withContext "No Claude key is saved."
+        val started = System.currentTimeMillis()
+        when (val r = c.ping()) {
+            is ClaudeResult.Ok -> "Connected. Claude replied \"${r.value.take(40)}\" in ${(System.currentTimeMillis() - started) / 100 / 10.0} s."
+            is ClaudeResult.Failed -> "Failed: ${r.message}"
+        }
+    }
+
+    fun forceReinstall() {
+        viewModelScope.launch {
+            _update.value = UpdateState.Checking
+            val info = Updater.latest()
+            if (info == null) _update.value = UpdateState.Failed(UpdateInfo(0, "", "")) else installUpdate(info)
+        }
+    }
+
+    /** Debug: erase logs, weights, settings and photos. The Claude key stays unless asked. */
+    fun resetAll(removeKey: Boolean) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                dao.deleteAll()
+                weightDao.deleteAll()
+                File(getApplication<Application>().filesDir, "meals").deleteRecursively()
+                getApplication<Application>().getSharedPreferences("nudges", android.content.Context.MODE_PRIVATE).edit().clear().apply()
+            }
+            if (removeKey) clearKey()
+            store.clearAll()
         }
     }
 

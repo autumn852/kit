@@ -87,6 +87,45 @@ class ClaudeService(
         return call(request(MEAL_SYSTEM, MEAL_SCHEMA, content)) { raw -> json.decodeFromString(MealEstimate.serializer(), raw) }
     }
 
+    /** Reads what she did and for how long, picking from the app's activity list. */
+    fun readExercise(text: String): ClaudeResult<ExerciseGuess> {
+        val content = buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text.trim()) }) }
+        val schema: Map<String, Any> = mapOf(
+            "type" to "object",
+            "additionalProperties" to false,
+            "required" to listOf("activity", "minutes"),
+            "properties" to mapOf(
+                "activity" to mapOf("type" to "string", "enum" to Exercises.all.map { it.id }),
+                "minutes" to mapOf("type" to "integer"),
+            ),
+        )
+        val system = "You read a short note about physical activity for a self-care app and pick the closest " +
+            "activity from this list (id: description): " + Exercises.all.joinToString("; ") { "${it.id}: ${it.label}" } +
+            ". minutes is the total time spent; if no time is given, use a typical 30. Housework and errands count."
+        return call(request(system, schema, content)) { raw ->
+            val o = json.parseToJsonElement(raw).jsonObject
+            ExerciseGuess(
+                Exercises.byId(o["activity"]?.jsonPrimitive?.contentOrNull ?: "other"),
+                (o["minutes"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 30).coerceIn(1, 600),
+            )
+        }
+    }
+
+    /** A tiny request for the Settings test: returns the model's reply or the exact error. */
+    fun ping(): ClaudeResult<String> {
+        val body = buildJsonObject {
+            put("model", model)
+            put("max_tokens", 300)
+            putJsonArray("messages") {
+                add(buildJsonObject { put("role", "user"); put("content", "Reply with the single word OK.") })
+            }
+            putJsonObject("output_config") { put("effort", "low") }
+        }.toString()
+        return call(body) { raw -> raw.trim() }.let { r ->
+            if (r is ClaudeResult.Failed && lastError != null) ClaudeResult.Failed(r.message + "\n" + lastError.toString()) else r
+        }
+    }
+
     fun readGoals(answers: Map<String, String>, foxName: String): ClaudeResult<Goals> {
         val transcript = Onboarding.questions(foxName)
             .filter { answers.containsKey(it.id) && it.id != Onboarding.NUDGES }

@@ -76,6 +76,8 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
     val scope = rememberCoroutineScope()
     var restSheet by remember { mutableStateOf(false) }
     var otherDrink by remember { mutableStateOf(false) }
+    var drinkSheet by remember { mutableStateOf(false) }
+    var moveSheet by remember { mutableStateOf(false) }
     val lastDrink by vm.lastDrink.collectAsStateWithLifecycle()
     val trail by vm.trail.collectAsStateWithLifecycle()
     val lookout by vm.lookout.collectAsStateWithLifecycle()
@@ -175,7 +177,7 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
 
         val target = s.goals.calorieTarget
         if (s.goals.showNumbers && target != null) {
-            val left = target - today.calories
+            val left = target + today.exerciseCounted - today.calories
             Text(
                 if (left >= 0) "About $left calories left today" else "A little over today, and that's okay",
                 style = MaterialTheme.typography.titleMedium,
@@ -200,27 +202,12 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CareButton("Meal", CareKind.MEAL.icon(), Modifier.weight(1f), onMeal)
-            CareButton("Water", CareKind.WATER.icon(), Modifier.weight(1f)) { drinkLog(Drink.WATER) }
+            CareButton("Drink", CareKind.WATER.icon(), Modifier.weight(1f)) { drinkSheet = true }
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CareButton("Rest", CareKind.REST.icon(), Modifier.weight(1f)) { restSheet = true }
-            CareButton("Move", CareKind.MOVE.icon(), Modifier.weight(1f)) { quickLog(CareKind.MOVE, "Movement logged") }
-        }
-
-        // Every drink counts. The one she had last comes first.
-        val drinkChoices = listOf(Drink.DIET_SODA, Drink.COFFEE_TEA, Drink.SPARKLING)
-            .sortedByDescending { it == lastDrink }
-        Row(
-            Modifier.fillMaxWidth().horizontalScrollRow(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Or a drink:", style = MaterialTheme.typography.labelLarge)
-            drinkChoices.forEach { d ->
-                AssistChip(onClick = { drinkLog(d) }, label = { Text(d.label) })
-            }
-            AssistChip(onClick = { otherDrink = true }, label = { Text("Something else") })
+            CareButton("Move", CareKind.MOVE.icon(), Modifier.weight(1f)) { moveSheet = true }
         }
 
         if (warmth.unlocked.isNotEmpty()) {
@@ -274,6 +261,32 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
 
     recap?.let { cards ->
         RecapStory(cards, visible, onClose = { recap = null })
+    }
+
+    if (drinkSheet) {
+        DrinkSheet(
+            lastDrink = lastDrink,
+            creditOf = { s.credit(it) },
+            onPick = { d -> drinkSheet = false; drinkLog(d) },
+            onOther = { drinkSheet = false; otherDrink = true },
+            onDismiss = { drinkSheet = false },
+        )
+    }
+
+    if (moveSheet) {
+        MoveSheet(
+            vm = vm,
+            showNumbers = s.goals.showNumbers,
+            onSaved = { id ->
+                moveSheet = false
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val result = snackbar.showSnackbar("Movement logged", actionLabel = "Undo", duration = SnackbarDuration.Short)
+                    if (result == SnackbarResult.ActionPerformed) vm.delete(id)
+                }
+            },
+            onDismiss = { moveSheet = false },
+        )
     }
 
     if (otherDrink) {
