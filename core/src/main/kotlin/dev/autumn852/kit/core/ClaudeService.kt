@@ -80,6 +80,13 @@ class ClaudeService(
         return call(request(MEAL_SYSTEM, MEAL_SCHEMA, content)) { raw -> json.decodeFromString(MealEstimate.serializer(), raw) }
     }
 
+    /** The same estimate from a description typed in her own words, with no photo. */
+    fun estimateMealText(description: String): ClaudeResult<MealEstimate> {
+        val text = "Please estimate this meal for my food log. There is no photo; here is what I had: " + description.trim()
+        val content = buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) }
+        return call(request(MEAL_SYSTEM, MEAL_SCHEMA, content)) { raw -> json.decodeFromString(MealEstimate.serializer(), raw) }
+    }
+
     fun readGoals(answers: Map<String, String>, foxName: String): ClaudeResult<Goals> {
         val transcript = Onboarding.questions(foxName)
             .filter { answers.containsKey(it.id) && it.id != Onboarding.NUDGES }
@@ -242,12 +249,13 @@ class ClaudeService(
         const val DEFAULT_MODEL = "claude-sonnet-5-6"
 
         private val MEAL_SYSTEM = """
-            You estimate nutrition from a photo for a personal, self-care food log.
+            You estimate nutrition from a photo or a description for a personal, self-care food log.
             Estimate the whole portion that is visible, as eaten. Use the person's note if there is one
             (for example "ate half" or "with ranch").
             Give a short, plain name for the food, at most six words.
             Be neutral and kind: never judge the food or suggest eating less. Just estimate.
-            If the photo does not show food or a drink with calories, set is_food to false, use a short
+            Without a photo, assume typical home or restaurant portions unless the description says otherwise.
+            If the photo or description is not food or a drink with calories, set is_food to false, use a short
             description as the name, and set all numbers to 0.
             confidence is low when the portion or ingredients are hard to see.
         """.trimIndent()
