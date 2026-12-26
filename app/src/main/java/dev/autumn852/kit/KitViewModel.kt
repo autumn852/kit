@@ -225,7 +225,7 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
                 foodName = if (drink == Drink.WATER) null else name?.takeIf { it.isNotBlank() } ?: drink.label,
                 calories = calories?.takeIf { it > 0 },
                 drink = drink.name,
-                credit = drink.credit,
+                credit = settings.value?.credit(drink) ?: drink.credit,
             ),
         )
         lastDrink.value = drink
@@ -405,6 +405,10 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
             }
             store.finishOnboarding(foxName.trim().ifBlank { "Maple" }, goals, nudges, profile)
         }
+    }
+
+    fun setDrinkCredit(drink: Drink, credit: Double) {
+        viewModelScope.launch { store.setDrinkCredit(drink, credit) }
     }
 
     fun setNudges(on: Boolean) {

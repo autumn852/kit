@@ -242,7 +242,7 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         )
                     }
-                    Text("It counts as half a glass toward your drinks.", style = MaterialTheme.typography.bodyMedium)
+                    Text("It counts as ${(s.credit(Drink.OTHER) * 100).toInt()}% of a glass toward your drinks.", style = MaterialTheme.typography.bodyMedium)
                 }
             },
             confirmButton = {

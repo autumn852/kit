@@ -68,8 +68,8 @@ Drift pauses at night (11 PM to 7 AM), so the fox is never hungry first thing in
 Dawn slept. Meters never go below 10. They are computed from the event log, not stored, so they are always
 consistent and testable.
 
-Drinks: plain water and sparkling water count as a full glass, Coke Zero and coffee or tea count as
-three quarters of a glass, anything else counts as half. Water is one tap; the other drinks are one tap
+Drinks: plain water and sparkling water count as a full glass, Coke Zero 90 percent, coffee or tea three
+quarters, anything else half. Each credit can be changed in Settings. Water is one tap; the other drinks are one tap
 each in a row under the care buttons. The fox treats every drink as care.
 
 ## Moods (what Dawn sees)

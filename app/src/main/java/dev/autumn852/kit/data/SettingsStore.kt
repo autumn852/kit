@@ -8,10 +8,13 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.autumn852.kit.core.Accessory
+import dev.autumn852.kit.core.Drink
 import dev.autumn852.kit.core.Goals
 import dev.autumn852.kit.core.Profile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
 data class Settings(
@@ -23,7 +26,11 @@ data class Settings(
     val profile: Profile,
     /** Which version of the welcome questions she has answered. Older installs get the new ones only. */
     val onboardingVersion: Int,
+    /** How much of a glass each drink counts as. */
+    val drinkCredits: Map<Drink, Double>,
 ) {
+    fun credit(drink: Drink): Double = drinkCredits[drink] ?: drink.credit
+
     companion object {
         /** 2 added body, goal and health questions for the calorie plan, and nudges. */
         const val CURRENT_ONBOARDING = 2
@@ -43,6 +50,7 @@ class SettingsStore(private val context: Context) {
         val nudges = booleanPreferencesKey("nudges")
         val profile = stringPreferencesKey("profile")
         val onboardingVersion = intPreferencesKey("onboarding_version")
+        val drinkCredits = stringPreferencesKey("drink_credits")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { p ->
@@ -54,6 +62,13 @@ class SettingsStore(private val context: Context) {
             nudges = p[Keys.nudges] ?: false,
             profile = p[Keys.profile]?.let { runCatching { json.decodeFromString(Profile.serializer(), it) }.getOrNull() } ?: Profile(),
             onboardingVersion = p[Keys.onboardingVersion] ?: 1,
+            drinkCredits = p[Keys.drinkCredits]?.let { text ->
+                runCatching {
+                    json.decodeFromString(MapSerializer(String.serializer(), Double.serializer()), text)
+                        .mapNotNull { (k, v) -> Drink.entries.firstOrNull { it.name == k }?.let { it to v } }
+                        .toMap()
+                }.getOrNull()
+            } ?: emptyMap(),
         )
     }
 
@@ -85,6 +100,16 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setProfile(profile: Profile) {
         context.dataStore.edit { it[Keys.profile] = json.encodeToString(Profile.serializer(), profile) }
+    }
+
+    suspend fun setDrinkCredit(drink: Drink, credit: Double) {
+        context.dataStore.edit { p ->
+            val serializer = MapSerializer(
+                String.serializer(), Double.serializer(),
+            )
+            val now = p[Keys.drinkCredits]?.let { runCatching { json.decodeFromString(serializer, it) }.getOrNull() } ?: emptyMap()
+            p[Keys.drinkCredits] = json.encodeToString(serializer, now + (drink.name to credit.coerceIn(0.0, 1.0)))
+        }
     }
 
     suspend fun setNudges(on: Boolean) {

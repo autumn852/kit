@@ -32,6 +32,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.autumn852.kit.BuildConfig
 import dev.autumn852.kit.KitViewModel
 import dev.autumn852.kit.core.CalorieMath
+import dev.autumn852.kit.core.Drink
 import dev.autumn852.kit.core.Pace
 import dev.autumn852.kit.core.Units
 import kotlin.math.roundToInt
@@ -131,6 +133,25 @@ fun SettingsScreen(vm: KitViewModel) {
                     "Notifications are turned off for Kit in Android settings, so nudges can't show.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+
+        Section("Drinks") {
+            Text(
+                "Every drink counts. Choose how much of a glass of water each one counts as.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            listOf(Drink.DIET_SODA, Drink.COFFEE_TEA, Drink.SPARKLING, Drink.OTHER).forEach { d ->
+                var value by remember(s.credit(d)) { mutableStateOf(s.credit(d).toFloat()) }
+                Text("${d.label}: ${(value * 100).roundToInt()}% of a glass", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp))
+                Slider(
+                    value = value,
+                    onValueChange = { value = (it * 20).roundToInt() / 20f },
+                    onValueChangeFinished = { vm.setDrinkCredit(d, value.toDouble()) },
+                    valueRange = 0.25f..1f,
+                    steps = 14,
                 )
             }
         }
