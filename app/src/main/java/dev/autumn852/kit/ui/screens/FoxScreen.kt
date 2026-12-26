@@ -1,0 +1,202 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package dev.autumn852.kit.ui.screens
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.autumn852.kit.KitViewModel
+import dev.autumn852.kit.core.CareKind
+import dev.autumn852.kit.core.Need
+import dev.autumn852.kit.ui.fox.FoxView
+import kotlinx.coroutines.launch
+
+@Composable
+fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val fox by vm.fox.collectAsStateWithLifecycle()
+    val warmth by vm.warmth.collectAsStateWithLifecycle()
+    val reaction by vm.reaction.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var restSheet by remember { mutableStateOf(false) }
+
+    val s = settings ?: return
+    val f = fox ?: return
+    val visible = warmth.unlocked.filterNot { it in s.hiddenAccessories }.toSet()
+
+    fun quickLog(kind: CareKind, message: String) {
+        scope.launch {
+            val id = vm.log(kind)
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) vm.delete(id)
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(s.foxName, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("${warmth.warmth} warmth", style = MaterialTheme.typography.labelLarge)
+        }
+
+        FoxView(
+            mood = f.mood,
+            accessories = visible,
+            hopKey = reaction?.id,
+            modifier = Modifier.fillMaxWidth().height(230.dp),
+        )
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            AnimatedContent(
+                targetState = reaction?.line ?: f.line,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "line",
+            ) { line ->
+                Text(
+                    line,
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(16.dp),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf(Need.FED to "Food", Need.WATER to "Water", Need.REST to "Rest", Need.PLAY to "Play").forEach { (need, label) ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    LinearProgressIndicator(
+                        progress = { ((f.needs[need] ?: 0.0) / 100.0).toFloat() },
+                        modifier = Modifier.fillMaxWidth().height(8.dp),
+                        drawStopIndicator = {},
+                    )
+                    Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CareButton("Meal", CareKind.MEAL.icon(), Modifier.weight(1f), onMeal)
+            CareButton("Water", CareKind.WATER.icon(), Modifier.weight(1f)) { quickLog(CareKind.WATER, "Glass of water logged") }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CareButton("Rest", CareKind.REST.icon(), Modifier.weight(1f)) { restSheet = true }
+            CareButton("Move", CareKind.MOVE.icon(), Modifier.weight(1f)) { quickLog(CareKind.MOVE, "Movement logged") }
+        }
+
+        if (warmth.unlocked.isNotEmpty()) {
+            Spacer(Modifier.height(18.dp))
+            Text("Dress up ${s.foxName}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.fillMaxWidth())
+            Row(
+                Modifier.fillMaxWidth().horizontalScrollRow(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                warmth.unlocked.forEach { a ->
+                    val on = a !in s.hiddenAccessories
+                    FilterChip(selected = on, onClick = { vm.setAccessoryHidden(a, on) }, label = { Text(a.label) })
+                }
+            }
+        }
+        warmth.next?.let { next ->
+            Text(
+                "${next.warmthNeeded - warmth.warmth} more warmth until the ${next.label.lowercase()}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
+    }
+
+    if (restSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(onDismissRequest = { restSheet = false }, sheetState = sheetState) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+                Text("What kind of rest?", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 16.dp))
+                CareButton("A short break", CareKind.REST.icon(), Modifier.fillMaxWidth()) {
+                    restSheet = false
+                    quickLog(CareKind.REST, "Break logged")
+                }
+                Spacer(Modifier.height(12.dp))
+                CareButton("A good sleep", CareKind.SLEEP.icon(), Modifier.fillMaxWidth()) {
+                    restSheet = false
+                    quickLog(CareKind.SLEEP, "Sleep logged")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.horizontalScrollRow(): Modifier = this.padding(top = 6.dp).horizontalScroll(rememberScrollState())
+
+@Composable
+fun CareButton(label: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier.height(76.dp),
+        shape = RoundedCornerShape(22.dp),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(label, style = MaterialTheme.typography.titleMedium)
+    }
+}

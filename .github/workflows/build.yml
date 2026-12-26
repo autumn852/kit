@@ -1,0 +1,54 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests (fox engine, goals)
+        run: ./gradlew :core:test --no-configuration-cache
+
+      - name: Build release APK
+        run: ./gradlew :app:assembleRelease --no-configuration-cache
+
+      - name: Name and measure the APK
+        id: apk
+        run: |
+          VERSION="0.1.${GITHUB_RUN_NUMBER}"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/kit-${VERSION}.apk"
+          ls -la dist
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-${{ steps.apk.outputs.version }}
+          path: dist/*.apk
+
+      # On main, also attach the APK to a GitHub release, so it can be downloaded straight from a phone
+      # that's signed in to GitHub.
+      - name: Publish release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.apk.outputs.version }}" dist/*.apk \
+            --title "Kit ${{ steps.apk.outputs.version }}" \
+            --notes "Built from ${GITHUB_SHA::7}. Install over the previous version; your data stays."

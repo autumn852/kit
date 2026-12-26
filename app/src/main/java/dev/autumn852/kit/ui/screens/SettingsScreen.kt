@@ -1,0 +1,200 @@
+package dev.autumn852.kit.ui.screens
+
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.autumn852.kit.BuildConfig
+import dev.autumn852.kit.KitViewModel
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+@Composable
+fun SettingsScreen(vm: KitViewModel) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val hasKey by vm.hasKey.collectAsStateWithLifecycle()
+    val s = settings ?: return
+    val goals = s.goals
+    val context = LocalContext.current
+    val focus = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+
+    var name by rememberSaveable(s.foxName) { mutableStateOf(s.foxName) }
+    var calorieText by rememberSaveable(goals.calorieTarget) { mutableStateOf(goals.calorieTarget?.toString().orEmpty()) }
+    var proteinText by rememberSaveable(goals.proteinTargetG) { mutableStateOf(goals.proteinTargetG?.toString().orEmpty()) }
+    var newKey by remember { mutableStateOf("") }
+    var replacingKey by remember { mutableStateOf(false) }
+
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = vm.export(uri)
+            Toast.makeText(context, if (ok) "Saved your data" else "Couldn't save the file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text("Settings", style = MaterialTheme.typography.headlineSmall)
+
+        Section("Your fox") {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(20) },
+                label = { Text("Name") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { vm.setFoxName(name); focus.clearFocus() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (name.isNotBlank() && name.trim() != s.foxName) {
+                TextButton(onClick = { vm.setFoxName(name); focus.clearFocus() }) { Text("Save name") }
+            }
+        }
+
+        Section("Daily goals") {
+            Stepper("Meals", goals.mealsPerDay, 1..6, { vm.setGoals(goals.copy(mealsPerDay = it)) })
+            SwitchRow("Count snacks too", goals.snacks) { vm.setGoals(goals.copy(snacks = it)) }
+            Stepper("Glasses of water", goals.waterGlasses, 1..16, { vm.setGoals(goals.copy(waterGlasses = it)) })
+            Stepper("Short breaks", goals.restBreaks, 1..8, { vm.setGoals(goals.copy(restBreaks = it)) })
+            Stepper("Bits of movement", goals.moveTimes, 1..6, { vm.setGoals(goals.copy(moveTimes = it)) })
+        }
+
+        Section("Food numbers") {
+            SwitchRow("Show calories and nutrients", goals.showNumbers) { vm.setGoals(goals.copy(showNumbers = it)) }
+            if (goals.showNumbers) {
+                Text(
+                    "Optional daily numbers to aim for. Leave empty for none.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        calorieText, { calorieText = it.filter(Char::isDigit).take(4) },
+                        label = { Text("Calories") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        proteinText, { proteinText = it.filter(Char::isDigit).take(3) },
+                        label = { Text("Protein g") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                val newCal = calorieText.toIntOrNull()
+                val newPro = proteinText.toIntOrNull()
+                if (newCal != goals.calorieTarget || newPro != goals.proteinTargetG) {
+                    TextButton(onClick = {
+                        vm.setGoals(goals.copy(calorieTarget = newCal, proteinTargetG = newPro))
+                        focus.clearFocus()
+                    }) { Text("Save numbers") }
+                }
+            }
+        }
+
+        Section("Photo estimates") {
+            Text(
+                "Kit uses Claude to estimate food from photos, about 1 to 2 cents per photo. The key is stored encrypted on this phone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (hasKey && !replacingKey) {
+                Text("A key is saved.", style = MaterialTheme.typography.bodyLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { replacingKey = true }) { Text("Replace") }
+                    TextButton(onClick = { vm.clearKey() }) { Text("Remove") }
+                }
+            } else {
+                OutlinedTextField(
+                    newKey, { newKey = it.trim() },
+                    label = { Text("Claude API key") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(onClick = {
+                    vm.saveKey(newKey)
+                    newKey = ""
+                    replacingKey = false
+                    focus.clearFocus()
+                }, enabled = newKey.length > 20) { Text("Save key") }
+            }
+        }
+
+        Section("Your data") {
+            OutlinedButton(onClick = { exporter.launch("kit-export-${LocalDate.now()}.json") }) { Text("Export everything to a file") }
+            TextButton(onClick = { vm.restartOnboarding() }) { Text("Go through the welcome questions again") }
+        }
+
+        Text(
+            "Kit ${BuildConfig.VERSION_NAME}",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
