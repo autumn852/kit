@@ -1,0 +1,47 @@
+name: Build food list
+
+# Run by hand. Downloads USDA FoodData Central survey foods (FNDDS, public domain), turns them into
+# app/src/main/assets/foods.tsv, and commits that to the branch it ran on.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  foods:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download FNDDS survey foods
+        run: |
+          set -e
+          mkdir -p /tmp/fdc && cd /tmp/fdc
+          page=$(curl -sSL https://fdc.nal.usda.gov/download-datasets || true)
+          url=$(echo "$page" | grep -oE 'https?://[^"]*survey_food_csv[^"]*\.zip' | head -1)
+          if [ -z "$url" ]; then
+            rel=$(echo "$page" | grep -oE '[^"]*survey_food_csv[^"]*\.zip' | head -1)
+            [ -n "$rel" ] && url="https://fdc.nal.usda.gov/${rel#/}"
+          fi
+          for d in 2024-10-31 2024-04-18 2023-10-26 2022-10-28; do
+            [ -n "$url" ] && break
+            try="https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_survey_food_csv_$d.zip"
+            if curl -sSfI "$try" >/dev/null; then url="$try"; fi
+          done
+          echo "Using $url"
+          curl -sSfL -o fdc.zip "$url"
+          unzip -q fdc.zip
+          find . -name "*.csv" | head -20
+      - name: Convert
+        run: |
+          mkdir -p app/src/main/assets
+          python3 tools/build_foods.py /tmp/fdc app/src/main/assets/foods.tsv
+          echo "--- sample"; grep -iE "^(pizza, cheese|apple, raw|hamburger|chicken breast|spaghetti with)" app/src/main/assets/foods.tsv | head -8
+          wc -l app/src/main/assets/foods.tsv
+      - name: Commit
+        run: |
+          git config user.name "kit-foods-bot"
+          git config user.email "kit-foods-bot@users.noreply.github.com"
+          git add app/src/main/assets/foods.tsv
+          git commit -m "Food list from USDA FNDDS survey foods" || echo "No change"
+          git push
