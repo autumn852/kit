@@ -32,12 +32,5 @@ shrink_and_run() {
   return "${PIPESTATUS[0]}"
 }
 
-if [ -n "${PROBE_VARIANTS:-}" ]; then
-  # Diagnosis only: try extra rule sets and report which ones work. Never fails the build.
-  for v in tools/probe-variants/*.pro; do
-    echo "=== Variant $(basename "$v")"
-    shrink_and_run "$dir/variant.jar" --pg-conf "$v" && echo "=== $(basename "$v"): WORKS" || echo "=== $(basename "$v"): fails"
-  done
-fi
 echo "=== Rules as shipped"
 shrink_and_run "$dir/shrunk.jar"

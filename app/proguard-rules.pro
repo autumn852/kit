@@ -39,3 +39,9 @@
 -dontwarn kotlin.reflect.jvm.internal.**
 -dontwarn java.lang.invoke.**
 -dontwarn sun.misc.**
+
+# Kotlin reflection finds the standard library's built-in types (kotlin.Unit and friends) by their real
+# names, and matches every class against its Kotlin metadata by name. Renamed classes break photo
+# estimates with KotlinReflectionInternalError / NoClassDefFoundError, so keep all names as they are.
+# Shrinking still removes unused code. tools/r8-probe.sh checks this on every build.
+-dontobfuscate

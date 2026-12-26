@@ -1,3 +1,0 @@
--dontobfuscate
--keep class com.anthropic.** { *; }
--keep class kotlin.** { *; }
