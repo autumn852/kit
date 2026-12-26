@@ -67,7 +67,7 @@ class ClaudeService(apiKey: String, private val model: String = DEFAULT_MODEL) :
 
     fun readGoals(answers: Map<String, String>, foxName: String): ClaudeResult<Goals> {
         val transcript = Onboarding.questions(foxName)
-            .filter { answers.containsKey(it.id) }
+            .filter { answers.containsKey(it.id) && it.id != Onboarding.NUDGES }
             .joinToString("\n\n") { q -> "Q (${q.id}): ${q.prompt}\nA: ${answers.getValue(q.id)}" }
         val params = baseParams(GOALS_SYSTEM, GOALS_SCHEMA)
             .addUserMessageOfContentBlockParams(listOf(BetaContentBlockParam.ofText(transcript)))

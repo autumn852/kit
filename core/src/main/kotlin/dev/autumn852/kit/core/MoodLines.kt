@@ -71,4 +71,27 @@ object MoodLines {
         }
         return options[Math.floorMod(seed, options.size)].replace("{name}", name)
     }
+
+    /** Notification text. Same spirit as the mood lines: an invitation, never a reminder of failure. */
+    fun nudge(need: Need, name: String, seed: Int): String {
+        val options = when (need) {
+            Need.FED -> listOf(
+                "{name} is eyeing the food bowl. Something to eat sounds nice.",
+                "A little tummy rumble from {name}. Snack time for both of you?",
+            )
+            Need.WATER -> listOf(
+                "{name} is eyeing the water dish. A glass for both of you?",
+                "{name} would love a sip of water with you.",
+            )
+            Need.REST -> listOf(
+                "{name} is getting sleepy. A short break would feel good for you both.",
+                "{name} is curling up for a moment. Want to rest together?",
+            )
+            Need.PLAY -> listOf(
+                "{name} is batting a ball around. Up for a little stretch?",
+                "{name} wants to stretch those legs. A short walk together?",
+            )
+        }
+        return options[Math.floorMod(seed, options.size)].replace("{name}", name)
+    }
 }

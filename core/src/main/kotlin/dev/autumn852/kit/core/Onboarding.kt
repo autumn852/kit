@@ -16,10 +16,13 @@ object Onboarding {
     const val MOVE = "move"
     const val NUMBERS = "numbers"
     const val TARGETS = "targets"
+    const val NUDGES = "nudges"
 
     const val CHIP_SHOW_NUMBERS = "Show me the numbers"
     const val CHIP_KEEP_SIMPLE = "Keep it simple"
     const val CHIP_NO_TARGET = "No number, just help me eat regularly"
+    const val CHIP_NUDGES_YES = "Yes please"
+    const val CHIP_NUDGES_NO = "No thanks"
 
     val nameSuggestions = listOf("Maple", "Ember", "Juniper", "Biscuit")
 
@@ -58,7 +61,15 @@ object Onboarding {
             textHint = "For example: about 1800 calories",
             skippable = true,
         ),
+        Question(
+            NUDGES,
+            "Want me to give you a gentle nudge when I'm hungry or thirsty? Never at night, and never more than three a day.",
+            listOf(CHIP_NUDGES_YES, CHIP_NUDGES_NO),
+            textHint = "",
+        ),
     )
+
+    fun wantsNudges(answers: Map<String, String>): Boolean = answers[NUDGES] == CHIP_NUDGES_YES
 
     fun shouldAsk(questionId: String, answers: Map<String, String>): Boolean =
         questionId != TARGETS || answers[NUMBERS] != CHIP_KEEP_SIMPLE

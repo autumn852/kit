@@ -1,5 +1,6 @@
 package dev.autumn852.kit.ui.screens
 
+import android.Manifest
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.autumn852.kit.BuildConfig
 import dev.autumn852.kit.KitViewModel
+import dev.autumn852.kit.notify.Nudges
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -63,6 +65,11 @@ fun SettingsScreen(vm: KitViewModel) {
     var proteinText by rememberSaveable(goals.proteinTargetG) { mutableStateOf(goals.proteinTargetG?.toString().orEmpty()) }
     var newKey by remember { mutableStateOf("") }
     var replacingKey by remember { mutableStateOf(false) }
+
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) vm.setNudges(true)
+        else Toast.makeText(context, "Notifications are off for Kit. You can allow them in Android settings.", Toast.LENGTH_LONG).show()
+    }
 
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
@@ -98,6 +105,25 @@ fun SettingsScreen(vm: KitViewModel) {
             Stepper("Glasses of water", goals.waterGlasses, 1..16, { vm.setGoals(goals.copy(waterGlasses = it)) })
             Stepper("Short breaks", goals.restBreaks, 1..8, { vm.setGoals(goals.copy(restBreaks = it)) })
             Stepper("Bits of movement", goals.moveTimes, 1..6, { vm.setGoals(goals.copy(moveTimes = it)) })
+        }
+
+        Section("Nudges") {
+            SwitchRow("Gentle nudges from ${s.foxName}", s.nudges) { on ->
+                if (on && Nudges.needsPermission(context)) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else vm.setNudges(on)
+            }
+            Text(
+                "Only when ${s.foxName} needs something you haven't done lately. Never at night (9 PM to 9 AM), never more than three a day, and they pause if you're away for a few days.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (s.nudges && !Nudges.canPost(context)) {
+                Text(
+                    "Notifications are turned off for Kit in Android settings, so nudges can't show.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
 
         Section("Food numbers") {

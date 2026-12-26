@@ -1,6 +1,9 @@
 package dev.autumn852.kit.ui.screens
 
+import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -52,6 +56,7 @@ import dev.autumn852.kit.KitViewModel
 import dev.autumn852.kit.core.Goals
 import dev.autumn852.kit.core.Mood
 import dev.autumn852.kit.core.Onboarding
+import dev.autumn852.kit.notify.Nudges
 import dev.autumn852.kit.ui.fox.FoxView
 
 /**
@@ -67,11 +72,17 @@ fun OnboardingScreen(vm: KitViewModel) {
     val answers: Map<String, String> = answerList.associate { it.substringBefore('\u0000') to it.substringAfter('\u0000') }
     var step by rememberSaveable { mutableStateOf("hello") }
     var showKeyDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    // Whatever she picks in the system prompt, her answer stands; Settings can turn nudges on later.
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     val name = foxName.trim().ifBlank { "your fox" }
     val questions = Onboarding.questions(name).filter { Onboarding.shouldAsk(it.id, answers) }
 
     fun answer(id: String, value: String) {
+        if (id == Onboarding.NUDGES && value == Onboarding.CHIP_NUDGES_YES && Nudges.needsPermission(context)) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         answerList = answerList.filterNot { it.substringBefore('\u0000') == id } + "$id\u0000$value"
         val next = Onboarding.questions(name)
             .filter { Onboarding.shouldAsk(it.id, answers + (id to value)) }
@@ -223,14 +234,17 @@ private fun PlanStep(vm: KitViewModel, answers: Map<String, String>, foxName: St
         )
     }
     Text(
-        if (g.showNumbers) "I'll show calories and nutrients when you log food." else "I'll keep it simple: no numbers, just me.",
+        buildString {
+            append(if (g.showNumbers) "I'll show calories and nutrients when you log food." else "I'll keep it simple: no numbers, just me.")
+            if (Onboarding.wantsNudges(answers)) append(" And I'll give you a gentle nudge now and then.")
+        },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
         modifier = Modifier.padding(vertical = 8.dp),
     )
     Spacer(Modifier.height(8.dp))
-    BigButton("Sounds good", onClick = { vm.finishOnboarding(foxName, g) })
+    BigButton("Sounds good", onClick = { vm.finishOnboarding(foxName, g, Onboarding.wantsNudges(answers)) })
 }
 
 @Composable

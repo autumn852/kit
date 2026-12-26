@@ -39,6 +39,9 @@ interface CareDao {
     @Query("SELECT * FROM care WHERE timeMillis >= :since ORDER BY timeMillis DESC")
     fun since(since: Long): Flow<List<CareEntity>>
 
+    @Query("SELECT * FROM care WHERE timeMillis >= :since ORDER BY timeMillis")
+    suspend fun sinceOnce(since: Long): List<CareEntity>
+
     @Query("SELECT kind, COUNT(*) AS n FROM care GROUP BY kind")
     fun counts(): Flow<List<KindCount>>
 

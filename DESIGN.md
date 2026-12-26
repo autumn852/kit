@@ -41,7 +41,9 @@ the fox asking a few friendly questions, one per screen, each answerable with a 
 6. **Numbers.** "Want to see calories and nutrients when you log food, or keep it simple with just me?"
    Chips: "Show me the numbers", "Keep it simple". If numbers: "Is there a daily calorie or protein
    number you're aiming for? It's fine to skip this."
-7. **Here's our plan.** The fox turns her answers into small daily goals in plain words
+7. **Nudges.** "Want me to give you a gentle nudge when I'm hungry or thirsty? Never at night, and never
+   more than three a day." Yes asks Android for notification permission right then (Android 13 and newer).
+8. **Here's our plan.** The fox turns her answers into small daily goals in plain words
    ("3 meals and a snack, 6 glasses of water, 2 short breaks, 1 bit of movement") with plus and minus
    buttons on each, and a "Sounds good" button. Goals can be changed any time in Settings.
 
@@ -80,6 +82,19 @@ consistent and testable.
 
 Low moods are written as invitations ("Maple keeps glancing at the food bowl. Want to grab a bite
 together?"), never as blame.
+
+## Gentle nudges
+
+Optional notifications from the fox, chosen during onboarding and switchable in Settings. A background
+check runs about every two hours on the phone (no network, no Claude). It sends a nudge only when:
+
+- it's between 9 AM and 9 PM,
+- fewer than three nudges went out today and the last was at least three hours ago,
+- a need is below 35 and she hasn't logged that kind of care in the last two hours,
+- she has logged something in the last three days (if she's away, the fox stops asking until she's back).
+
+The text is an invitation in the fox's voice ("Maple is eyeing the water dish. A glass for both of you?").
+Tapping it opens the Fox tab.
 
 ## Warmth and accessories
 
@@ -130,5 +145,5 @@ launched on Android 11. Targets:
 
 ## Not in version 1 (ideas for later)
 
-Weekly insights, fasting timer, weight, gentle reminders and notifications, home-screen widget, more fox
+Weekly insights, fasting timer, weight, home-screen widget, more fox
 animations and outfits.

@@ -222,8 +222,12 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Settings ----
 
-    fun finishOnboarding(foxName: String, goals: Goals) {
-        viewModelScope.launch { store.finishOnboarding(foxName.trim().ifBlank { "Maple" }, goals) }
+    fun finishOnboarding(foxName: String, goals: Goals, nudges: Boolean) {
+        viewModelScope.launch { store.finishOnboarding(foxName.trim().ifBlank { "Maple" }, goals, nudges) }
+    }
+
+    fun setNudges(on: Boolean) {
+        viewModelScope.launch { store.setNudges(on) }
     }
 
     fun setFoxName(name: String) {
