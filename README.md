@@ -9,17 +9,24 @@ See [DESIGN.md](DESIGN.md) for the full design.
 
 ## Install on a phone
 
-1. Open the latest release in this repo on the phone (signed in to GitHub) and download `kit-0.1.N.apk`.
-   Or download the `kit-0.1.N` artifact from the latest Actions run and copy the APK over.
-2. Open the APK. Android asks to allow installs from that app (Chrome or Files) once; allow it.
+1. Open the latest release on the phone (https://github.com/autumn852/kit/releases/latest) and download
+   `kit-0.1.N.apk`.
+2. Open the APK. Android asks once to allow installs from that app (Chrome or Files); allow it.
 3. Open Kit and follow the welcome questions.
 
-New versions install over the old one and keep all data, because every build is signed with the same key
-(`app/sideload.keystore`).
+After that, Kit updates itself: it checks this repo's latest release a few times a day and shows "A new
+version of Kit is ready" on the Fox tab. Tapping Update downloads it and opens Android's installer (the
+first time, Android asks to allow installs from Kit). Data stays.
+
+## Signing
+
+Release builds are signed with a key stored only in GitHub Actions secrets (`KIT_KEYSTORE_BASE64`,
+`KIT_KEYSTORE_PASSWORD`, `KIT_KEY_PASSWORD`). `tools/New-KitSigningKey.ps1` creates the key and sets the
+secrets. Without them the workflow stops instead of publishing an unsigned or wrongly signed APK.
 
 ## Claude key
 
-Photo estimates and free-text onboarding answers use Claude (`claude-sonnet-5-6`, low effort, about 1 US cent
+Photo estimates and onboarding answers typed in her own words use Claude (`claude-sonnet-5-6`, low effort, about 1 US cent
 per photo). Create an API key in the Claude Console (https://platform.claude.com) and paste it
 in Kit under Settings, Photo estimates, or on the first welcome screen ("Setting this up for someone?").
 The key is encrypted with the Android Keystore and never leaves the phone except to call the API.

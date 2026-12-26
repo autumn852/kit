@@ -220,6 +220,31 @@ fun SettingsScreen(vm: KitViewModel) {
             TextButton(onClick = { vm.restartOnboarding() }) { Text("Go through the welcome questions again") }
         }
 
+        val update by vm.update.collectAsStateWithLifecycle()
+        Section("Updates") {
+            val status = when (val u = update) {
+                is dev.autumn852.kit.UpdateState.Checking -> "Checking..."
+                is dev.autumn852.kit.UpdateState.UpToDate -> "You have the newest version."
+                is dev.autumn852.kit.UpdateState.Available -> "Version ${u.info.versionName} is ready. Tap Update on the Fox tab, or here."
+                is dev.autumn852.kit.UpdateState.Downloading -> "Downloading... ${(u.progress * 100).toInt()}%"
+                is dev.autumn852.kit.UpdateState.NeedsPermission -> "Allow Kit to install updates, then tap Update again."
+                is dev.autumn852.kit.UpdateState.Failed -> "The download didn't finish. Try again."
+                else -> "Kit checks for new versions on its own a few times a day."
+            }
+            Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { vm.checkForUpdate(force = true) }) { Text("Check now") }
+                val u = update
+                val info = when (u) {
+                    is dev.autumn852.kit.UpdateState.Available -> u.info
+                    is dev.autumn852.kit.UpdateState.NeedsPermission -> u.info
+                    is dev.autumn852.kit.UpdateState.Failed -> u.info
+                    else -> null
+                }
+                if (info != null) Button(onClick = { vm.installUpdate(info) }) { Text("Update") }
+            }
+        }
+
         Text(
             "Kit ${BuildConfig.VERSION_NAME}",
             style = MaterialTheme.typography.labelMedium,

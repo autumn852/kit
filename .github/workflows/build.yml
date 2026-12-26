@@ -3,8 +3,12 @@ name: Build APK
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: "Only compile (no signing, no APK, no release)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -25,10 +29,31 @@ jobs:
       - name: Unit tests (fox engine, goals)
         run: ./gradlew :core:test --no-configuration-cache
 
+      - name: Compile only
+        if: inputs.check_only
+        run: ./gradlew :app:compileReleaseKotlin :app:minifyReleaseWithR8 --no-configuration-cache
+
+      - name: Set up the signing key
+        if: ${{ !inputs.check_only }}
+        env:
+          KIT_KEYSTORE_BASE64: ${{ secrets.KIT_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KIT_KEYSTORE_BASE64" ]; then
+            echo "::error::The KIT_KEYSTORE_BASE64 secret is missing, so the APK can't be signed."
+            exit 1
+          fi
+          echo "$KIT_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kit-release.keystore"
+          echo "KIT_KEYSTORE_PATH=$RUNNER_TEMP/kit-release.keystore" >> "$GITHUB_ENV"
+
       - name: Build release APK
+        if: ${{ !inputs.check_only }}
+        env:
+          KIT_KEYSTORE_PASSWORD: ${{ secrets.KIT_KEYSTORE_PASSWORD }}
+          KIT_KEY_PASSWORD: ${{ secrets.KIT_KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease --no-configuration-cache
 
       - name: Name and measure the APK
+        if: ${{ !inputs.check_only }}
         id: apk
         run: |
           VERSION="0.1.${GITHUB_RUN_NUMBER}"
@@ -38,6 +63,7 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.check_only }}
         with:
           name: kit-${{ steps.apk.outputs.version }}
           path: dist/*.apk
@@ -45,10 +71,14 @@ jobs:
       # On main, also attach the APK to a GitHub release, so it can be downloaded straight from a phone
       # that's signed in to GitHub.
       - name: Publish release
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: ${{ !inputs.check_only && github.ref == 'refs/heads/main' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v${{ steps.apk.outputs.version }}" dist/*.apk \
             --title "Kit ${{ steps.apk.outputs.version }}" \
-            --notes "Built from ${GITHUB_SHA::7}. Install over the previous version; your data stays."
+            --notes "Built from ${GITHUB_SHA::7}. Kit checks for this release itself and offers the update; your data stays."
+
+      - name: Remove the signing key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kit-release.keystore"

@@ -14,6 +14,8 @@ import dev.autumn852.kit.core.TrendPoint
 import dev.autumn852.kit.core.WeightEntry
 import dev.autumn852.kit.core.WeightTrend
 import dev.autumn852.kit.data.WeightEntity
+import dev.autumn852.kit.update.UpdateInfo
+import dev.autumn852.kit.update.Updater
 import dev.autumn852.kit.core.CareKind
 import dev.autumn852.kit.core.ClaudeResult
 import dev.autumn852.kit.core.ClaudeService
@@ -63,6 +65,16 @@ data class TodayInfo(
     val carbsG: Int,
     val fatG: Int,
 )
+
+sealed interface UpdateState {
+    data object None : UpdateState
+    data object Checking : UpdateState
+    data object UpToDate : UpdateState
+    data class Available(val info: UpdateInfo) : UpdateState
+    data class Downloading(val info: UpdateInfo, val progress: Float) : UpdateState
+    data class NeedsPermission(val info: UpdateInfo) : UpdateState
+    data class Failed(val info: UpdateInfo) : UpdateState
+}
 
 data class WarmthInfo(val warmth: Int, val unlocked: List<Accessory>, val next: Accessory?)
 
@@ -147,6 +159,47 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
                 File(application.filesDir, "meals").listFiles()
                     ?.filter { it.absolutePath !in keep && it.lastModified() < dayAgo }
                     ?.forEach { it.delete() }
+            }
+        }
+    }
+
+    // ---- Updates from GitHub releases ----
+
+    private val _update = MutableStateFlow<UpdateState>(UpdateState.None)
+    val update: StateFlow<UpdateState> = _update.asStateFlow()
+
+    init {
+        checkForUpdate()
+    }
+
+    fun checkForUpdate(force: Boolean = false) {
+        viewModelScope.launch {
+            if (force) _update.value = UpdateState.Checking
+            val info = Updater.check(getApplication(), force)
+            _update.value = when {
+                info != null -> UpdateState.Available(info)
+                force -> UpdateState.UpToDate
+                else -> UpdateState.None
+            }
+        }
+    }
+
+    /** Downloads the new version and opens Android's installer. */
+    fun installUpdate(info: UpdateInfo) {
+        val ctx = getApplication<Application>()
+        if (!Updater.canInstall(ctx)) {
+            _update.value = UpdateState.NeedsPermission(info)
+            ctx.startActivity(Updater.allowInstallsIntent(ctx))
+            return
+        }
+        viewModelScope.launch {
+            _update.value = UpdateState.Downloading(info, 0f)
+            val apk = Updater.download(ctx, info) { p -> _update.value = UpdateState.Downloading(info, p) }
+            if (apk == null) {
+                _update.value = UpdateState.Failed(info)
+            } else {
+                _update.value = UpdateState.Available(info)
+                ctx.startActivity(Updater.installIntent(ctx, apk))
             }
         }
     }

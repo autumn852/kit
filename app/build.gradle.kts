@@ -7,6 +7,11 @@ plugins {
 
 val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
+// The release key lives only in GitHub Actions secrets; CI writes it to a temp file and sets this path.
+// Without it, the release APK comes out unsigned and the workflow stops, so nothing is ever published
+// with the wrong key.
+val releaseKeystore: String? = System.getenv("KIT_KEYSTORE_PATH")
+
 android {
     namespace = "dev.autumn852.kit"
     compileSdk = 35
@@ -20,12 +25,14 @@ android {
     }
 
     signingConfigs {
-        // One fixed key for sideloading, so every new build installs over the old one and keeps her data.
-        create("sideload") {
-            storeFile = file("sideload.keystore")
-            storePassword = System.getenv("KIT_KEYSTORE_PASSWORD") ?: "kit-fox-sideload"
-            keyAlias = "kit"
-            keyPassword = System.getenv("KIT_KEY_PASSWORD") ?: "kit-fox-sideload"
+        // One fixed key, so every new build installs over the old one and keeps her data.
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("KIT_KEYSTORE_PASSWORD")
+                keyAlias = "kit"
+                keyPassword = System.getenv("KIT_KEY_PASSWORD")
+            }
         }
     }
 
@@ -34,11 +41,10 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("sideload")
+            if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
         }
         debug {
             applicationIdSuffix = ".debug"
-            signingConfig = signingConfigs.getByName("sideload")
         }
     }
 

@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.autumn852.kit.KitViewModel
+import dev.autumn852.kit.UpdateState
 import dev.autumn852.kit.core.CareKind
 import dev.autumn852.kit.core.Drink
 import dev.autumn852.kit.core.Need
@@ -71,6 +72,7 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
     val reaction by vm.reaction.collectAsStateWithLifecycle()
     val forgiveness by vm.forgiveness.collectAsStateWithLifecycle()
     val today by vm.today.collectAsStateWithLifecycle()
+    val update by vm.update.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var restSheet by remember { mutableStateOf(false) }
     var otherDrink by remember { mutableStateOf(false) }
@@ -112,6 +114,8 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
             Spacer(Modifier.width(4.dp))
             Text("${warmth.warmth} warmth", style = MaterialTheme.typography.labelLarge)
         }
+
+        UpdateCard(update, onUpdate = { vm.installUpdate(it) })
 
         FoxView(
             mood = f.mood,
@@ -269,6 +273,27 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
 
 @Composable
 private fun Modifier.horizontalScrollRow(): Modifier = this.padding(top = 6.dp).horizontalScroll(rememberScrollState())
+
+@Composable
+private fun UpdateCard(state: UpdateState, onUpdate: (dev.autumn852.kit.update.UpdateInfo) -> Unit) {
+    val (text, info, busy) = when (state) {
+        is UpdateState.Available -> Triple("A new version of Kit is ready.", state.info, false)
+        is UpdateState.NeedsPermission -> Triple("Allow Kit to install updates in the screen that opened, then tap Update again.", state.info, false)
+        is UpdateState.Downloading -> Triple("Downloading the update... ${(state.progress * 100).toInt()}%", state.info, true)
+        is UpdateState.Failed -> Triple("The update didn't download. Check your connection and try again.", state.info, false)
+        else -> return
+    }
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            if (!busy) TextButton(onClick = { onUpdate(info) }) { Text("Update") }
+        }
+    }
+}
 
 @Composable
 fun CareButton(label: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
