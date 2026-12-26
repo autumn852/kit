@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
+import android.util.Log
 import android.util.LruCache
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
@@ -33,12 +34,32 @@ object Photos {
         return file to uri
     }
 
+    private const val TAG = "KitPhoto"
+
     /** Blocking. Copies any picked or captured photo into app storage as a small, upright JPEG. */
-    fun importPhoto(context: Context, source: Uri): File? {
+    fun importPhoto(context: Context, source: Uri): File? = try {
+        importOrThrow(context, source)
+    } catch (e: OutOfMemoryError) {
+        Log.e(TAG, "Out of memory importing $source", e)
+        null
+    } catch (e: Exception) {
+        Log.e(TAG, "Couldn't import $source", e)
+        null
+    }
+
+    private fun importOrThrow(context: Context, source: Uri): File? {
         val resolver = context.contentResolver
+        // Reading only the size: decodeStream returns null here by design, the size lands in `bounds`.
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val opened = resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds); true }
+        if (opened == null) {
+            Log.e(TAG, "No input stream for $source")
+            return null
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            Log.e(TAG, "Not an image we can read: $source (${bounds.outMimeType})")
+            return null
+        }
 
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
@@ -46,16 +67,23 @@ object Photos {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.RGB_565
         }
-        val decoded = resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        val decoded = resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        if (decoded == null) {
+            Log.e(TAG, "Decode failed for $source (${bounds.outMimeType}, ${bounds.outWidth}x${bounds.outHeight})")
+            return null
+        }
 
-        val rotation = resolver.openInputStream(source)?.use { stream ->
-            when (ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                else -> 0f
+        // A photo with odd or missing EXIF is still a fine photo, so this never fails the import.
+        val rotation = runCatching {
+            resolver.openInputStream(source)?.use { stream ->
+                when (ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
             }
-        } ?: 0f
+        }.onFailure { Log.w(TAG, "Couldn't read EXIF for $source", it) }.getOrNull() ?: 0f
 
         val scale = minOf(1f, MAX_SIDE.toFloat() / maxOf(decoded.width, decoded.height))
         val matrix = Matrix().apply {
