@@ -77,6 +77,11 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
     var restSheet by remember { mutableStateOf(false) }
     var otherDrink by remember { mutableStateOf(false) }
     val lastDrink by vm.lastDrink.collectAsStateWithLifecycle()
+    val trail by vm.trail.collectAsStateWithLifecycle()
+    val lookout by vm.lookout.collectAsStateWithLifecycle()
+    val weights by vm.weights.collectAsStateWithLifecycle()
+    var weighing by remember { mutableStateOf(false) }
+    var recap by remember { mutableStateOf<List<dev.autumn852.kit.core.RecapCard>?>(null) }
 
     val s = settings ?: return
     val f = fox ?: return
@@ -116,6 +121,21 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
         }
 
         UpdateCard(update, onUpdate = { vm.installUpdate(it) })
+
+        if (trail?.due == true) {
+            val invite = remember(s.foxName) { dev.autumn852.kit.core.Trail.inviteLine(s.foxName, System.currentTimeMillis().toInt()) }
+            TrailInviteCard(
+                line = invite,
+                onWalk = { weighing = true },
+                onSkip = {
+                    val line = vm.skipTrail()
+                    if (line != null) scope.launch {
+                        snackbar.currentSnackbarData?.dismiss()
+                        snackbar.showSnackbar(line, duration = SnackbarDuration.Short)
+                    }
+                },
+            )
+        }
 
         FoxView(
             mood = f.mood,
@@ -224,6 +244,36 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
                 modifier = Modifier.padding(top = 10.dp),
             )
         }
+
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(onClick = { vm.viewTrail() }, modifier = Modifier.weight(1f)) { Text("Our trail") }
+            TextButton(onClick = { scope.launch { recap = vm.weeklyRecap() } }, modifier = Modifier.weight(1f)) { Text("Our week") }
+        }
+    }
+
+    if (weighing) {
+        TrailWeighDialog(
+            lastKg = weights.lastOrNull()?.weightKg,
+            hideNumber = trail?.hideNumber == true,
+            onWalk = { lb -> weighing = false; vm.walkTrail(lb) },
+            onDismiss = { weighing = false },
+        )
+    }
+
+    lookout?.let { info ->
+        LookoutScreen(
+            info = info,
+            onRecap = {
+                vm.closeLookout()
+                scope.launch { recap = vm.weeklyRecap() }
+            },
+            onClose = { vm.closeLookout() },
+        )
+    }
+
+    recap?.let { cards ->
+        RecapStory(cards, visible, onClose = { recap = null })
     }
 
     if (otherDrink) {

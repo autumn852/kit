@@ -50,7 +50,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
+import dev.autumn852.kit.core.RecapCard
+import dev.autumn852.kit.core.RecapEvent
+import dev.autumn852.kit.core.Trail
+import dev.autumn852.kit.core.WeeklyRecap
 import java.time.ZoneId
 
 data class Reaction(val id: Long, val kind: CareKind, val line: String)
@@ -75,6 +81,22 @@ sealed interface UpdateState {
     data class NeedsPermission(val info: UpdateInfo) : UpdateState
     data class Failed(val info: UpdateInfo) : UpdateState
 }
+
+data class TrailInfo(
+    val due: Boolean,
+    /** 0 at the start, 1 at the goal weight. */
+    val progress: Double,
+    /** Where the fox stood on earlier trail days, oldest first. */
+    val marks: List<Double>,
+    val hasGoal: Boolean,
+    /** Trend distance left to the goal, in kg. */
+    val toGoKg: Double?,
+    val hideNumber: Boolean,
+)
+
+data class LookoutInfo(val id: Long, val line: String, val trail: TrailInfo, val walkedToday: Boolean)
+
+data class WelcomeInfo(val foxName: String, val calorieTarget: Int?)
 
 data class WarmthInfo(val warmth: Int, val unlocked: List<Accessory>, val next: Accessory?)
 
@@ -146,6 +168,109 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
         val w = FoxEngine.warmth(counts)
         WarmthInfo(w, FoxEngine.unlocked(w), FoxEngine.nextUnlock(w))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WarmthInfo(0, emptyList(), Accessory.SCARF))
+
+    // ---- Trail day: weekly weigh-in as a walk to the lookout ----
+
+    private fun trailInfo(points: List<TrendPoint>, s: Settings, now: Long): TrailInfo {
+        val start = points.firstOrNull()?.trendKg ?: s.profile.weightKg
+        val goal = s.profile.goalWeightKg
+        val current = points.lastOrNull()?.trendKg ?: start
+        fun progressOf(kg: Double?) = if (start == null || kg == null) 0.0 else Trail.progress(start, kg, goal)
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val thisWeek = Trail.weekStart(today, s.trailDay)
+        val marks = (8 downTo 1).mapNotNull { k ->
+            val boundary = thisWeek.minusWeeks(k.toLong()).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            points.lastOrNull { it.timeMillis < boundary }?.let { progressOf(it.trendKg) }
+        }
+        return TrailInfo(
+            due = Trail.isDue(now, zone, s.trailDay, s.trailDoneWeek),
+            progress = progressOf(current),
+            marks = marks,
+            hasGoal = goal != null && start != null && start > goal,
+            toGoKg = if (goal != null && current != null) (current - goal).coerceAtLeast(0.0) else null,
+            hideNumber = s.trailHideNumber,
+        )
+    }
+
+    val trail: StateFlow<TrailInfo?> = combine(weights, settings, minuteTicker) { pts, s, now ->
+        s?.let { trailInfo(pts, it, now) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val _lookout = MutableStateFlow<LookoutInfo?>(null)
+    val lookout: StateFlow<LookoutInfo?> = _lookout.asStateFlow()
+
+    private fun thisTrailWeek(s: Settings): LocalDate =
+        Trail.weekStart(Instant.now().atZone(zone).toLocalDate(), s.trailDay)
+
+    /** Trail day walk: weigh in (or not), mark the week, and open the lookout. */
+    fun walkTrail(lb: Double?) {
+        viewModelScope.launch {
+            val s = settings.value ?: return@launch
+            val now = System.currentTimeMillis()
+            if (lb != null) weightDao.insert(WeightEntity(timeMillis = now, kg = dev.autumn852.kit.core.Units.lbToKg(lb)))
+            store.setTrailDone(thisTrailWeek(s))
+            val points = WeightTrend.trend(weightDao.allOnce().map { WeightEntry(it.timeMillis, it.kg) })
+            val change = if (lb != null) WeightTrend.weeklyChangeKg(points) else null
+            val info = trailInfo(points, s, now)
+            val line = if (lb == null) "We walked to the lookout just for the view. ${s.foxName} loved it."
+            else Trail.lookoutLine(s.foxName, change, now.toInt())
+            _lookout.value = LookoutInfo(now, line, info, walkedToday = true)
+        }
+    }
+
+    /** Opens the lookout any day, just to look at the trail. */
+    fun viewTrail() {
+        val s = settings.value ?: return
+        val now = System.currentTimeMillis()
+        val info = trailInfo(weights.value, s, now)
+        val line = if (info.progress > 0) "Here's how far we've walked together. ${s.foxName} is proud of us."
+        else "This is our trail. ${s.foxName} can't wait to walk it with you."
+        _lookout.value = LookoutInfo(now, line, info, walkedToday = false)
+    }
+
+    fun closeLookout() {
+        _lookout.value = null
+    }
+
+    fun skipTrail(): String? {
+        val s = settings.value ?: return null
+        viewModelScope.launch { store.setTrailDone(thisTrailWeek(s)) }
+        return Trail.skipLine(s.foxName, System.currentTimeMillis().toInt())
+    }
+
+    fun setTrailDay(day: DayOfWeek) {
+        viewModelScope.launch { store.setTrailDay(day) }
+    }
+
+    fun setTrailHideNumber(hide: Boolean) {
+        viewModelScope.launch { store.setTrailHideNumber(hide) }
+    }
+
+    /** The cards for this week's recap: the last seven days, wins only. */
+    suspend fun weeklyRecap(): List<RecapCard> = withContext(Dispatchers.IO) {
+        val s = settings.value ?: return@withContext emptyList()
+        val since = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+        val events = dao.sinceOnce(since).map { RecapEvent(it.careKind, it.timeMillis, it.credit ?: 1.0) }
+        val points = WeightTrend.trend(weightDao.allOnce().map { WeightEntry(it.timeMillis, it.kg) })
+        val info = trailInfo(points, s, System.currentTimeMillis())
+        WeeklyRecap.build(
+            events = events,
+            foxName = s.foxName,
+            zone = zone,
+            weeklyChangeKg = WeightTrend.weeklyChangeKg(points),
+            hideWeight = s.trailHideNumber,
+            trailProgress = info.progress.takeIf { info.hasGoal },
+        )
+    }
+
+    // ---- Welcome after onboarding ----
+
+    private val _welcome = MutableStateFlow<WelcomeInfo?>(null)
+    val welcome: StateFlow<WelcomeInfo?> = _welcome.asStateFlow()
+
+    fun closeWelcome() {
+        _welcome.value = null
+    }
 
     private val _reaction = MutableStateFlow<Reaction?>(null)
     val reaction: StateFlow<Reaction?> = _reaction.asStateFlow()
@@ -398,7 +523,9 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Settings ----
 
-    fun finishOnboarding(foxName: String, goals: Goals, nudges: Boolean, profile: Profile) {
+    fun finishOnboarding(foxName: String, goals: Goals, nudges: Boolean, profile: Profile, fresh: Boolean = true) {
+        val name = foxName.trim().ifBlank { "Maple" }
+        if (fresh) _welcome.value = WelcomeInfo(name, goals.calorieTarget.takeIf { goals.showNumbers })
         viewModelScope.launch {
             profile.weightKg?.let { kg ->
                 if (weightDao.allOnce().isEmpty()) weightDao.insert(WeightEntity(timeMillis = System.currentTimeMillis(), kg = kg))

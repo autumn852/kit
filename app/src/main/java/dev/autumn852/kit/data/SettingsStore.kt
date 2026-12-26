@@ -11,6 +11,8 @@ import dev.autumn852.kit.core.Accessory
 import dev.autumn852.kit.core.Drink
 import dev.autumn852.kit.core.Goals
 import dev.autumn852.kit.core.Profile
+import java.time.DayOfWeek
+import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.MapSerializer
@@ -28,6 +30,12 @@ data class Settings(
     val onboardingVersion: Int,
     /** How much of a glass each drink counts as. */
     val drinkCredits: Map<Drink, Double>,
+    /** The day of the week for the walk to the lookout (weekly weigh-in). */
+    val trailDay: DayOfWeek,
+    /** Show only the trail on trail day, never the number on the scale. */
+    val trailHideNumber: Boolean,
+    /** The start of the trail week she last walked or skipped, so the invite shows once a week. */
+    val trailDoneWeek: LocalDate?,
 ) {
     fun credit(drink: Drink): Double = drinkCredits[drink] ?: drink.credit
 
@@ -51,6 +59,9 @@ class SettingsStore(private val context: Context) {
         val profile = stringPreferencesKey("profile")
         val onboardingVersion = intPreferencesKey("onboarding_version")
         val drinkCredits = stringPreferencesKey("drink_credits")
+        val trailDay = intPreferencesKey("trail_day")
+        val trailHide = booleanPreferencesKey("trail_hide_number")
+        val trailDone = stringPreferencesKey("trail_done_week")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { p ->
@@ -69,7 +80,23 @@ class SettingsStore(private val context: Context) {
                         .toMap()
                 }.getOrNull()
             } ?: emptyMap(),
+            trailDay = p[Keys.trailDay]?.let { runCatching { DayOfWeek.of(it) }.getOrNull() } ?: DayOfWeek.SUNDAY,
+            // People who asked to keep numbers out of sight get the trail without the number unless they change it.
+            trailHideNumber = p[Keys.trailHide] ?: !(p[Keys.goals]?.let { runCatching { json.decodeFromString(Goals.serializer(), it) }.getOrNull() } ?: Goals()).showNumbers,
+            trailDoneWeek = p[Keys.trailDone]?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
         )
+    }
+
+    suspend fun setTrailDay(day: DayOfWeek) {
+        context.dataStore.edit { it[Keys.trailDay] = day.value }
+    }
+
+    suspend fun setTrailHideNumber(hide: Boolean) {
+        context.dataStore.edit { it[Keys.trailHide] = hide }
+    }
+
+    suspend fun setTrailDone(weekStart: LocalDate) {
+        context.dataStore.edit { it[Keys.trailDone] = weekStart.toString() }
     }
 
     suspend fun finishOnboarding(foxName: String, goals: Goals, nudges: Boolean, profile: Profile) {

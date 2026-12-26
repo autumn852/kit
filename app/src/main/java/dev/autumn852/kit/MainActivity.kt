@@ -23,6 +23,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import dev.autumn852.kit.ui.screens.WelcomeOverlay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -68,6 +75,13 @@ private fun KitRoot(vm: KitViewModel = viewModel()) {
             // Updated from an older version: ask only the new questions, keep the fox and the logs.
             s.onboardingVersion < Settings.CURRENT_ONBOARDING -> OnboardingScreen(vm, catchUp = true)
             else -> MainScaffold(vm)
+        }
+        // After the first welcome questions: a short hello from the fox, then home fades in underneath.
+        val welcome by vm.welcome.collectAsStateWithLifecycle()
+        var shown by remember { mutableStateOf<WelcomeInfo?>(null) }
+        if (welcome != null) shown = welcome
+        AnimatedVisibility(visible = welcome != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(700))) {
+            shown?.let { WelcomeOverlay(it, onDone = { vm.closeWelcome() }) }
         }
     }
 }

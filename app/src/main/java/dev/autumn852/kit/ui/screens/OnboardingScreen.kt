@@ -405,7 +405,7 @@ private fun PlanStep(vm: KitViewModel, answers: Map<String, String>, profile: Pr
         modifier = Modifier.padding(vertical = 8.dp),
     )
     Spacer(Modifier.height(8.dp))
-    BigButton("Sounds good", onClick = { vm.finishOnboarding(foxName, g, Onboarding.wantsNudges(answers), profile) })
+    BigButton("Sounds good", onClick = { vm.finishOnboarding(foxName, g, Onboarding.wantsNudges(answers), profile, fresh = existingGoals == null) })
 }
 
 fun formatPace(lbPerWeek: Double): String = when {

@@ -137,6 +137,27 @@ fun SettingsScreen(vm: KitViewModel) {
             }
         }
 
+        Section("Trail day") {
+            Text(
+                "Once a week, ${s.foxName} invites you on a walk to the lookout. Weighing in first is up to you.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                java.time.DayOfWeek.entries.forEach { d ->
+                    FilterChip(
+                        selected = s.trailDay == d,
+                        onClick = { vm.setTrailDay(d) },
+                        label = { Text(d.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())) },
+                    )
+                }
+            }
+            SwitchRow("Show only the trail, not the number", s.trailHideNumber) { vm.setTrailHideNumber(it) }
+        }
+
         Section("Drinks") {
             Text(
                 "Every drink counts. Choose how much of a glass of water each one counts as.",
