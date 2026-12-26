@@ -23,8 +23,8 @@ object MoodLines {
         ),
         Mood.THIRSTY to listOf(
             "{name} is peeking at the water dish. Shall we both have a drink?",
-            "{name} would love a sip of water with you.",
-            "{name} nudges the water bowl. A glass for you too?",
+            "{name} would love a sip of something with you.",
+            "{name} nudges the water bowl. A drink for you too?",
         ),
         Mood.SLEEPY to listOf(
             "{name}'s eyes are getting heavy. A little rest would feel good for you both.",
@@ -81,7 +81,7 @@ object MoodLines {
                 "A little tummy rumble from {name}. Snack time for both of you?",
             )
             Need.WATER -> listOf(
-                "{name} is eyeing the water dish. A glass for both of you?",
+                "{name} is eyeing the water dish. A drink for both of you?",
                 "{name} would love a sip of water with you.",
             )
             Need.REST -> listOf(

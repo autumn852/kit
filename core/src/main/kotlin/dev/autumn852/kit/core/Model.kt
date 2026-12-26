@@ -26,8 +26,20 @@ enum class Accessory(val warmthNeeded: Int, val label: String) {
     GOLDEN_BELL(1000, "Golden bell"),
 }
 
-/** The minimum the fox engine needs to know about a logged care action. */
-data class CareEvent(val kind: CareKind, val timeMillis: Long)
+/**
+ * The minimum the fox engine needs to know about a logged care action. [credit] scales the refill:
+ * a glass of water is 1, a can of Coke Zero counts for most of a glass.
+ */
+data class CareEvent(val kind: CareKind, val timeMillis: Long, val credit: Double = 1.0)
+
+/** Drinks that count toward water. Every drink is care; some just count a little less. */
+enum class Drink(val label: String, val credit: Double) {
+    WATER("Water", 1.0),
+    DIET_SODA("Coke Zero", 0.75),
+    COFFEE_TEA("Coffee or tea", 0.75),
+    SPARKLING("Sparkling water", 1.0),
+    OTHER("Other drink", 0.5),
+}
 
 @Serializable
 data class Goals(

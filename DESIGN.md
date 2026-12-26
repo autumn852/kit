@@ -60,13 +60,17 @@ goals keeps the fox happy, and an extra glass of water is never "too much".
 | Need  | Refilled by          | Default goal  | Refill        |
 |-------|----------------------|---------------|---------------|
 | Fed   | Meal (snack = half)  | 3 a day       | 50 (snack 25) |
-| Water | Glass of water       | 6 a day       | 50            |
+| Water | Any drink            | 6 a day       | 50 x credit   |
 | Rest  | Break (sleep = full) | 2 a day       | 50 (sleep 100)|
 | Play  | Movement             | 1 a day       | 50            |
 
 Drift pauses at night (11 PM to 7 AM), so the fox is never hungry first thing in the morning just because
 Dawn slept. Meters never go below 10. They are computed from the event log, not stored, so they are always
 consistent and testable.
+
+Drinks: plain water and sparkling water count as a full glass, Coke Zero and coffee or tea count as
+three quarters of a glass, anything else counts as half. Water is one tap; the other drinks are one tap
+each in a row under the care buttons. The fox treats every drink as care.
 
 ## Moods (what Dawn sees)
 

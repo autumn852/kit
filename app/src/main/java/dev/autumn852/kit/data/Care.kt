@@ -29,11 +29,15 @@ data class CareEntity(
     val fatG: Int? = null,
     val photoPath: String? = null,
     val note: String? = null,
+    /** For drinks: which drink (see [dev.autumn852.kit.core.Drink]). */
+    val drink: String? = null,
+    /** For drinks: how much of a glass of water it counts as. */
+    val credit: Double? = null,
 )
 
 // Kept outside the entity so Room never mistakes them for columns.
 val CareEntity.careKind: CareKind get() = CareKind.valueOf(kind)
-fun CareEntity.toEvent() = CareEvent(careKind, timeMillis)
+fun CareEntity.toEvent() = CareEvent(careKind, timeMillis, credit ?: 1.0)
 
 data class KindCount(val kind: String, val n: Int)
 
@@ -92,7 +96,7 @@ interface CareDao {
     suspend fun delete(id: Long)
 }
 
-@Database(entities = [CareEntity::class, WeightEntity::class], version = 2, exportSchema = false)
+@Database(entities = [CareEntity::class, WeightEntity::class], version = 3, exportSchema = false)
 abstract class KitDatabase : RoomDatabase() {
     abstract fun care(): CareDao
     abstract fun weights(): WeightDao
@@ -106,7 +110,15 @@ abstract class KitDatabase : RoomDatabase() {
             }
         }
 
+        /** Version 3 lets drinks other than water count, with partial credit. */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `care` ADD COLUMN `drink` TEXT")
+                db.execSQL("ALTER TABLE `care` ADD COLUMN `credit` REAL")
+            }
+        }
+
         fun create(context: Context): KitDatabase =
-            Room.databaseBuilder(context, KitDatabase::class.java, "kit.db").addMigrations(MIGRATION_1_2).build()
+            Room.databaseBuilder(context, KitDatabase::class.java, "kit.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
     }
 }

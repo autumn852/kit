@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.autumn852.kit.core.Accessory
+import dev.autumn852.kit.core.Drink
 import dev.autumn852.kit.core.CalorieMath
 import dev.autumn852.kit.core.CaloriePlan
 import dev.autumn852.kit.core.Forgiveness
@@ -55,6 +56,8 @@ data class Reaction(val id: Long, val kind: CareKind, val line: String)
 data class TodayInfo(
     val entries: List<CareEntity>,
     val counts: Map<CareKind, Int>,
+    /** Drinks so far, in glasses of water (a can of Coke Zero counts for most of one). */
+    val drinks: Double,
     val calories: Int,
     val proteinG: Int,
     val carbsG: Int,
@@ -101,12 +104,13 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
         TodayInfo(
             entries = list,
             counts = list.groupingBy { it.careKind }.eachCount(),
+            drinks = list.filter { it.careKind == CareKind.WATER }.sumOf { it.credit ?: 1.0 },
             calories = list.sumOf { it.calories ?: 0 },
             proteinG = list.sumOf { it.proteinG ?: 0 },
             carbsG = list.sumOf { it.carbsG ?: 0 },
             fatG = list.sumOf { it.fatG ?: 0 },
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayInfo(emptyList(), emptyMap(), 0, 0, 0, 0))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayInfo(emptyList(), emptyMap(), 0.0, 0, 0, 0, 0))
 
     /** Yesterday's number of logs, for the "fresh page" forgiveness line. */
     private val yesterdayCount = combine(recent, minuteTicker) { events, now ->
@@ -158,6 +162,37 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
         react(id, kind)
         return id
     }
+
+    /** Logs a drink. Any drink is care for the fox; some count as a bit less than a glass of water. */
+    suspend fun logDrink(drink: Drink, name: String? = null, calories: Int? = null): Long {
+        val id = dao.insert(
+            CareEntity(
+                kind = CareKind.WATER.name,
+                timeMillis = System.currentTimeMillis(),
+                foodName = if (drink == Drink.WATER) null else name?.takeIf { it.isNotBlank() } ?: drink.label,
+                calories = calories?.takeIf { it > 0 },
+                drink = drink.name,
+                credit = drink.credit,
+            ),
+        )
+        lastDrink.value = drink
+        val fox = settings.value?.foxName ?: "Your fox"
+        val line = when (drink) {
+            Drink.WATER -> MoodLines.reaction(CareKind.WATER, fox, id.toInt())
+            Drink.DIET_SODA, Drink.SPARKLING -> "Fizz! $fox loved sharing that with you."
+            Drink.COFFEE_TEA -> "Mmm, cozy. $fox is warm and happy."
+            Drink.OTHER -> "Cheers! $fox enjoyed that drink with you."
+        }
+        _reaction.value = Reaction(id, CareKind.WATER, line)
+        viewModelScope.launch {
+            delay(4_000)
+            if (_reaction.value?.id == id) _reaction.value = null
+        }
+        return id
+    }
+
+    /** The drink she logged most recently (other than plain water), shown first in the drink chips. */
+    val lastDrink = MutableStateFlow<Drink?>(null)
 
     fun saveMeal(kind: CareKind, photo: File?, estimate: MealEstimate?, note: String?, timeMillis: Long = System.currentTimeMillis()) {
         viewModelScope.launch {

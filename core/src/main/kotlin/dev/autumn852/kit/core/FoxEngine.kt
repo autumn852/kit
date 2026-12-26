@@ -43,7 +43,7 @@ object FoxEngine {
                 drift(levels, t, e.timeMillis, goals, zone)
                 t = e.timeMillis
                 val need = e.kind.need
-                levels[need] = (levels.getValue(need) + e.kind.refill).coerceAtMost(MAX)
+                levels[need] = (levels.getValue(need) + e.kind.refill * e.credit).coerceAtMost(MAX)
             }
         drift(levels, t, nowMillis, goals, zone)
         return levels

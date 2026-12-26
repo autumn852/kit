@@ -47,3 +47,14 @@ class NudgeRulesTest {
         assertEquals(Goals(), LocalGoalReader.read(answers))
     }
 }
+
+class DrinkCreditTest {
+    @Test fun dietSodaCountsForMostOfAGlass() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        val t = java.time.LocalDateTime.of(2026, 12, 12, 12, 0).atZone(zone).toInstant().toEpochMilli()
+        val water = FoxEngine.needsAt(listOf(CareEvent(CareKind.WATER, t, Drink.WATER.credit)), Goals(), t + 1, zone).getValue(Need.WATER)
+        val soda = FoxEngine.needsAt(listOf(CareEvent(CareKind.WATER, t, Drink.DIET_SODA.credit)), Goals(), t + 1, zone).getValue(Need.WATER)
+        // Both start from the same drifted level, so the difference is the missing quarter of a refill.
+        assertEquals(12.5, water - soda, 0.5)
+    }
+}

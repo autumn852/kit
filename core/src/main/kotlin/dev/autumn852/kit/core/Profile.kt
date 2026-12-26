@@ -57,7 +57,7 @@ data class CaloriePlan(
     val lbPerWeek: Double,
     /** Plain-words notes to show with the plan (why it's at maintenance, what was capped, and so on). */
     val notes: List<String>,
-    /** True when numbers could be unhelpful (history of disordered eating); she can still turn them on. */
+    /** True when numbers could be unhelpful (past eating struggles); she can still turn them on. */
     val suggestHideNumbers: Boolean = false,
 )
 
@@ -114,7 +114,7 @@ object CalorieMath {
         }
         if (p.eatingDisorderHistory) {
             return maintain(
-                "Since you mentioned a history with disordered eating, this stays at maintenance and the focus is regular meals. A doctor or dietitian can help set a weight goal safely.",
+                "Since you've struggled with eating before, this stays at maintenance and the focus is regular meals, because dieting can bring those struggles back. A doctor or dietitian can help set a weight goal safely.",
                 hide = true,
             )
         }

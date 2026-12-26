@@ -21,10 +21,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -47,11 +52,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.autumn852.kit.KitViewModel
 import dev.autumn852.kit.core.CareKind
+import dev.autumn852.kit.core.Drink
 import dev.autumn852.kit.core.Need
 import dev.autumn852.kit.ui.fox.FoxView
 import kotlinx.coroutines.launch
@@ -66,10 +73,22 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
     val today by vm.today.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var restSheet by remember { mutableStateOf(false) }
+    var otherDrink by remember { mutableStateOf(false) }
+    val lastDrink by vm.lastDrink.collectAsStateWithLifecycle()
 
     val s = settings ?: return
     val f = fox ?: return
     val visible = warmth.unlocked.filterNot { it in s.hiddenAccessories }.toSet()
+
+    fun drinkLog(drink: Drink, name: String? = null, calories: Int? = null) {
+        scope.launch {
+            val id = vm.logDrink(drink, name, calories)
+            snackbar.currentSnackbarData?.dismiss()
+            val label = if (drink == Drink.WATER) "Glass of water" else (name?.takeIf { it.isNotBlank() } ?: drink.label)
+            val result = snackbar.showSnackbar("$label logged", actionLabel = "Undo", duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) vm.delete(id)
+        }
+    }
 
     fun quickLog(kind: CareKind, message: String) {
         scope.launch {
@@ -157,12 +176,27 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CareButton("Meal", CareKind.MEAL.icon(), Modifier.weight(1f), onMeal)
-            CareButton("Water", CareKind.WATER.icon(), Modifier.weight(1f)) { quickLog(CareKind.WATER, "Glass of water logged") }
+            CareButton("Water", CareKind.WATER.icon(), Modifier.weight(1f)) { drinkLog(Drink.WATER) }
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CareButton("Rest", CareKind.REST.icon(), Modifier.weight(1f)) { restSheet = true }
             CareButton("Move", CareKind.MOVE.icon(), Modifier.weight(1f)) { quickLog(CareKind.MOVE, "Movement logged") }
+        }
+
+        // Every drink counts. The one she had last comes first.
+        val drinkChoices = listOf(Drink.DIET_SODA, Drink.COFFEE_TEA, Drink.SPARKLING)
+            .sortedByDescending { it == lastDrink }
+        Row(
+            Modifier.fillMaxWidth().horizontalScrollRow(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Or a drink:", style = MaterialTheme.typography.labelLarge)
+            drinkChoices.forEach { d ->
+                AssistChip(onClick = { drinkLog(d) }, label = { Text(d.label) })
+            }
+            AssistChip(onClick = { otherDrink = true }, label = { Text("Something else") })
         }
 
         if (warmth.unlocked.isNotEmpty()) {
@@ -186,6 +220,32 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
                 modifier = Modifier.padding(top = 10.dp),
             )
         }
+    }
+
+    if (otherDrink) {
+        var name by remember { mutableStateOf("") }
+        var calories by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { otherDrink = false },
+            title = { Text("What are you drinking?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(name, { name = it.take(40) }, label = { Text("Drink") }, singleLine = true)
+                    if (s.goals.showNumbers) {
+                        OutlinedTextField(
+                            calories, { calories = it.filter(Char::isDigit).take(4) },
+                            label = { Text("Calories (optional)") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        )
+                    }
+                    Text("It counts as half a glass toward your drinks.", style = MaterialTheme.typography.bodyMedium)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { otherDrink = false; drinkLog(Drink.OTHER, name, calories.toIntOrNull()) }) { Text("Log it") }
+            },
+            dismissButton = { TextButton(onClick = { otherDrink = false }) { Text("Cancel") } },
+        )
     }
 
     if (restSheet) {

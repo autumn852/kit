@@ -105,7 +105,7 @@ fun TodayScreen(vm: KitViewModel) {
                     val c = today.counts
                     ProgressLine(CareKind.MEAL, "Meals", c[CareKind.MEAL] ?: 0, goals.mealsPerDay)
                     if (goals.snacks || (c[CareKind.SNACK] ?: 0) > 0) ProgressLine(CareKind.SNACK, "Snacks", c[CareKind.SNACK] ?: 0, null)
-                    ProgressLine(CareKind.WATER, "Water", c[CareKind.WATER] ?: 0, goals.waterGlasses)
+                    DrinkLine(today.drinks, goals.waterGlasses)
                     ProgressLine(CareKind.REST, "Rest", (c[CareKind.REST] ?: 0) + (c[CareKind.SLEEP] ?: 0), goals.restBreaks)
                     ProgressLine(CareKind.MOVE, "Movement", c[CareKind.MOVE] ?: 0, goals.moveTimes)
                 }
@@ -267,6 +267,21 @@ private fun WeightChart(points: List<TrendPoint>, modifier: Modifier) {
                 cap = StrokeCap.Round,
             )
         }
+    }
+}
+
+@Composable
+private fun DrinkLine(drinks: Double, goal: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(CareKind.WATER.icon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
+        Text("Drinks", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        val shown = if (drinks % 1.0 == 0.0) drinks.toInt().toString() else "%.1f".format(drinks)
+        Text(
+            "$shown of $goal",
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (drinks >= goal) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 

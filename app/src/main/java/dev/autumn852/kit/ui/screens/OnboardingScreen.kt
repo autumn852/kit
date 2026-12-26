@@ -282,8 +282,14 @@ private fun HealthStep(profile: Profile, onChange: (Profile) -> Unit, onNext: ()
     Bubble("A few health questions, so the plan is safe for you. Skip anything you like. Your answers stay on this phone.")
     Spacer(Modifier.height(12.dp))
     ToggleRow("I'm pregnant or breastfeeding", profile.pregnantOrBreastfeeding) { onChange(profile.copy(pregnantOrBreastfeeding = it)) }
-    ToggleRow("I have diabetes, or take medicine that affects appetite or blood sugar", profile.diabetesOrMeds) { onChange(profile.copy(diabetesOrMeds = it)) }
-    ToggleRow("I've had a hard time with disordered eating", profile.eatingDisorderHistory) { onChange(profile.copy(eatingDisorderHistory = it)) }
+    ToggleRow("I have diabetes, or take a medicine that changes my appetite or blood sugar", profile.diabetesOrMeds) { onChange(profile.copy(diabetesOrMeds = it)) }
+    ToggleRow("I've had an eating disorder, or struggled with eating in a way that worried me or a doctor", profile.eatingDisorderHistory) { onChange(profile.copy(eatingDisorderHistory = it)) }
+    Text(
+        "I ask so I don't push a diet that could be unsafe. Any yes here means a gentler plan, never a lecture.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+    )
     Spacer(Modifier.height(8.dp))
     OutlinedTextField(
         value = doctor,
