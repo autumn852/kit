@@ -54,6 +54,9 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import dev.autumn852.kit.core.RecapCard
+import dev.autumn852.kit.core.Food
+import dev.autumn852.kit.core.FoodDb
+import dev.autumn852.kit.core.OpenFoodFacts
 import dev.autumn852.kit.core.RecapEvent
 import dev.autumn852.kit.core.Trail
 import dev.autumn852.kit.core.WeeklyRecap
@@ -468,6 +471,46 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             delay(4_000)
             if (_reaction.value?.id == id) _reaction.value = null
+        }
+    }
+
+    // ---- Food search and typed meals ----
+
+    /** Meals she has logged with a name, newest first, one per name: tap to log again. */
+    val recentFoods: StateFlow<List<MealEstimate>> = dao.recentMeals().map { list ->
+        list.distinctBy { it.foodName!!.lowercase() }.take(12).map {
+            MealEstimate(true, it.foodName!!, it.calories ?: 0, it.proteinG ?: 0, it.carbsG ?: 0, it.fatG ?: 0, "high")
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private var foodDb: FoodDb? = null
+
+    /** The bundled USDA food list, loaded the first time she searches. */
+    suspend fun searchFoods(query: String): List<Food> = withContext(Dispatchers.Default) {
+        val db = foodDb ?: withContext(Dispatchers.IO) {
+            runCatching {
+                getApplication<Application>().assets.open("foods.tsv").bufferedReader().useLines { FoodDb.parse(it) }
+            }.onFailure { android.util.Log.e("KitFood", "Couldn't load the food list", it) }.getOrNull()
+        }?.also { foodDb = it } ?: return@withContext emptyList()
+        db.search(query)
+    }
+
+    private val openFoodFacts by lazy { OpenFoodFacts() }
+
+    /** Packaged foods from Open Food Facts. Empty when offline. */
+    suspend fun searchOnline(query: String): List<Food> = withContext(Dispatchers.IO) { openFoodFacts.search(query) }
+
+    suspend fun estimateText(description: String): ClaudeResult<MealEstimate> = withContext(Dispatchers.IO) {
+        try {
+            val c = claude() ?: return@withContext ClaudeResult.Failed("Add a Claude key in Settings to get estimates.")
+            c.estimateMealText(description).also { r ->
+                if (r is ClaudeResult.Failed) c.lastError?.let { android.util.Log.e("KitClaude", r.message, it) }
+            }
+        } catch (e: VirtualMachineError) {
+            throw e
+        } catch (e: Throwable) {
+            android.util.Log.e("KitClaude", "Estimate failed", e)
+            ClaudeResult.Failed("Something went wrong talking to Claude (${e.javaClass.simpleName}).")
         }
     }
 

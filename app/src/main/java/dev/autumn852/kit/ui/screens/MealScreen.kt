@@ -63,6 +63,7 @@ import dev.autumn852.kit.KitViewModel
 import dev.autumn852.kit.core.CareKind
 import dev.autumn852.kit.core.ClaudeResult
 import dev.autumn852.kit.core.MealEstimate
+import dev.autumn852.kit.core.Food
 import dev.autumn852.kit.data.Photos
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -96,6 +97,34 @@ fun MealScreen(vm: KitViewModel, onDone: () -> Unit) {
     var carbs by rememberSaveable { mutableStateOf("") }
     var fat by rememberSaveable { mutableStateOf("") }
     var estimated by rememberSaveable { mutableStateOf(false) }
+    var detailsOpen by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var chosenFood by remember { mutableStateOf<Food?>(null) }
+    val recents by vm.recentFoods.collectAsStateWithLifecycle()
+
+    fun fill(e: MealEstimate, fromEstimate: Boolean) {
+        name = e.name
+        calories = e.calories.takeIf { it > 0 }?.toString().orEmpty()
+        protein = e.proteinG.takeIf { it > 0 || e.calories > 0 }?.toString().orEmpty()
+        carbs = e.carbsG.takeIf { it > 0 || e.calories > 0 }?.toString().orEmpty()
+        fat = e.fatG.takeIf { it > 0 || e.calories > 0 }?.toString().orEmpty()
+        estimated = fromEstimate
+    }
+
+    fun estimateFromWords(words: String) {
+        detailsOpen = true
+        chosenFood = null
+        name = words
+        estimating = true
+        error = null
+        scope.launch {
+            when (val r = vm.estimateText(words)) {
+                is ClaudeResult.Ok -> if (r.value.isFood) fill(r.value, true) else error = "That doesn't sound like food to me. You can still save it."
+                is ClaudeResult.Failed -> error = r.message
+            }
+            estimating = false
+        }
+    }
 
     // Leaving without saving throws the photo away. (Not done in onDispose: that also runs when the
     // activity is recreated, which would delete a photo that's still on screen.)
@@ -182,7 +211,7 @@ fun MealScreen(vm: KitViewModel, onDone: () -> Unit) {
         Spacer(Modifier.height(12.dp))
 
         val path = photoPath
-        if (path == null) {
+        if (path == null && !detailsOpen) {
             Button(
                 onClick = {
                     val (file, uri) = Photos.newCaptureTarget(context)
@@ -217,21 +246,32 @@ fun MealScreen(vm: KitViewModel, onDone: () -> Unit) {
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp)) }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
             HorizontalDivider()
             Text(
-                "No photo needed. $foxName is just happy you ate.",
+                "No photo? That's fine. $foxName is just happy you ate.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 16.dp),
+                modifier = Modifier.padding(vertical = 12.dp),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CareButton("I ate a meal", CareKind.MEAL.icon(), Modifier.weight(1f)) { save(CareKind.MEAL) }
-                CareButton("A snack", CareKind.SNACK.icon(), Modifier.weight(1f)) { save(CareKind.SNACK) }
-            }
+            FoodPicker(
+                vm = vm,
+                query = query,
+                onQuery = { query = it },
+                recents = recents,
+                hasKey = hasKey,
+                showNumbers = showNumbers,
+                onFood = { f -> chosenFood = f; fill(f.forGrams(f.defaultPortion.grams), false); detailsOpen = true },
+                onRecent = { r -> chosenFood = null; fill(r, false); detailsOpen = true },
+                onAskClaude = { estimateFromWords(it) },
+                onManual = { words -> chosenFood = null; fill(MealEstimate(true, words, 0, 0, 0, 0, "low"), false); detailsOpen = true },
+                onJustLog = { snack -> save(if (snack) CareKind.SNACK else CareKind.MEAL) },
+            )
         } else {
-            PhotoPreview(path)
-            Spacer(Modifier.height(12.dp))
+            if (path != null) {
+                PhotoPreview(path)
+                Spacer(Modifier.height(12.dp))
+            }
 
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 SegmentedButton(selected = !isSnack, onClick = { isSnack = false }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Meal") }
@@ -247,7 +287,7 @@ fun MealScreen(vm: KitViewModel, onDone: () -> Unit) {
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp)) }
-            if (!hasKey) {
+            if (!hasKey && path != null) {
                 Text(
                     "Add a Claude key in Settings to get estimates from photos. You can still save this.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -256,6 +296,10 @@ fun MealScreen(vm: KitViewModel, onDone: () -> Unit) {
                 )
             }
 
+            chosenFood?.let { food ->
+                PortionPicker(food, showNumbers) { e -> fill(e, false) }
+                Spacer(Modifier.height(8.dp))
+            }
             OutlinedTextField(name, { name = it }, label = { Text("What is it?") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             if (showNumbers) {
                 Spacer(Modifier.height(8.dp))
@@ -284,8 +328,13 @@ fun MealScreen(vm: KitViewModel, onDone: () -> Unit) {
                 placeholder = { Text("For example: I ate about half") },
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (hasKey && note.isNotBlank() && !estimating) {
+            if (hasKey && note.isNotBlank() && !estimating && path != null) {
                 TextButton(onClick = { runEstimate() }) { Text("Estimate again with my note") }
+            }
+            if (hasKey && path == null && chosenFood == null && name.isNotBlank() && !estimating) {
+                TextButton(onClick = { estimateFromWords(listOf(name, note).filter { it.isNotBlank() }.joinToString(". ")) }) {
+                    Text("Estimate with Claude")
+                }
             }
 
             Spacer(Modifier.height(16.dp))
@@ -297,12 +346,14 @@ fun MealScreen(vm: KitViewModel, onDone: () -> Unit) {
             ) { Text("Save", style = MaterialTheme.typography.titleMedium) }
             TextButton(
                 onClick = {
-                    vm.discardPhoto(File(path))
+                    path?.let { vm.discardPhoto(File(it)) }
                     photoPath = null
+                    detailsOpen = false
+                    chosenFood = null
                     name = ""; calories = ""; protein = ""; carbs = ""; fat = ""; error = null; estimated = false
                 },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Use a different photo") }
+            ) { Text(if (path != null) "Use a different photo" else "Start over") }
         }
     }
 }
