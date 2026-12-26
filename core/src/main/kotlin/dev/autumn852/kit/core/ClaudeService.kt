@@ -34,13 +34,23 @@ sealed interface ClaudeResult<out T> {
  * The only place the app talks to Claude. Two jobs: estimate a meal from a photo, and turn onboarding
  * answers written in her own words into goals. Blocking calls: run them on a background dispatcher.
  */
-class ClaudeService(apiKey: String, private val model: String = DEFAULT_MODEL) : Closeable {
+class ClaudeService(
+    apiKey: String,
+    private val model: String = DEFAULT_MODEL,
+    /** Only for tests, which point the client at a local fake server. */
+    baseUrl: String? = null,
+) : Closeable {
 
     private val client: AnthropicClient = AnthropicOkHttpClient.builder()
         .apiKey(apiKey)
         .maxRetries(2)
         .timeout(Duration.ofSeconds(60))
+        .apply { if (baseUrl != null) baseUrl(baseUrl) }
         .build()
+
+    /** The last unexpected error, so the app can log it in full. */
+    @Volatile var lastError: Throwable? = null
+        private set
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -128,7 +138,8 @@ class ClaudeService(apiKey: String, private val model: String = DEFAULT_MODEL) :
                 throw e
             } catch (e: Throwable) {
                 // Anything else (for example a reflection problem in a shrunk build) must never crash
-                // the app. The class name helps with fixing it.
+                // the app. The class name helps with fixing it; the app logs the full error.
+                lastError = e
                 return ClaudeResult.Failed("Something went wrong talking to Claude (${e.javaClass.simpleName}).")
             }
             when (response.stopReason().orElse(null)) {
@@ -138,6 +149,7 @@ class ClaudeService(apiKey: String, private val model: String = DEFAULT_MODEL) :
                     return try {
                         ClaudeResult.Ok(parse(raw))
                     } catch (e: Exception) {
+                        lastError = e
                         ClaudeResult.Failed("Claude's answer couldn't be read.")
                     }
                 }

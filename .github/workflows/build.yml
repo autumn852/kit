@@ -29,6 +29,9 @@ jobs:
       - name: Unit tests (fox engine, goals)
         run: ./gradlew :core:test --no-configuration-cache
 
+      - name: Shrink the code and test both Claude calls against a fake API
+        run: tools/r8-probe.sh
+
       - name: Compile only
         if: inputs.check_only
         run: ./gradlew :app:compileReleaseKotlin :app:minifyReleaseWithR8 --no-configuration-cache
