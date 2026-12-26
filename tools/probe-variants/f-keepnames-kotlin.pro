@@ -1,0 +1,2 @@
+-keep class kotlin.Unit { *; }
+-keepnames class kotlin.** { *; }

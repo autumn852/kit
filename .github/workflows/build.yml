@@ -31,6 +31,8 @@ jobs:
 
       - name: Shrink the code and test both Claude calls against a fake API
         run: tools/r8-probe.sh
+        env:
+          PROBE_VARIANTS: ${{ inputs.check_only && '1' || '' }}
 
       - name: Compile only
         if: inputs.check_only

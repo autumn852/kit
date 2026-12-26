@@ -492,7 +492,9 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun estimate(photo: File, note: String?): ClaudeResult<MealEstimate> = withContext(Dispatchers.IO) {
         try {
             val c = claude() ?: return@withContext ClaudeResult.Failed("Add a Claude key in Settings to get estimates.")
-            c.estimateMeal(photo.readBytes(), note)
+            c.estimateMeal(photo.readBytes(), note).also { r ->
+                if (r is ClaudeResult.Failed) c.lastError?.let { android.util.Log.e("KitClaude", r.message, it) }
+            }
         } catch (e: VirtualMachineError) {
             throw e
         } catch (e: Throwable) {

@@ -21,9 +21,23 @@ rules=()
 for r in "$dir"/rules/*.pro; do rules+=(--pg-conf "$r"); done
 echo "Library rules: $(ls "$dir/rules" | tr '\n' ' ')"
 
-java -cp "$dir/r8.jar" com.android.tools.r8.R8 --release --classfile --pg-compat \
-  --lib "$JAVA_HOME" --output "$dir/shrunk.jar" \
-  --pg-conf app/proguard-rules.pro --pg-conf tools/probe.pro "${rules[@]}" \
-  "$dir"/libs/*.jar "$dir/probe.jar"
-echo "Shrunk jar: $(du -h "$dir/shrunk.jar" | cut -f1)"
-java -cp "$dir/shrunk.jar" dev.autumn852.kit.core.probe.ClaudeProbe
+shrink_and_run() {
+  local out="$1"; shift
+  java -cp "$dir/r8.jar" com.android.tools.r8.R8 --release --classfile --pg-compat \
+    --lib "$JAVA_HOME" --output "$out" \
+    --pg-conf app/proguard-rules.pro --pg-conf tools/probe.pro "${rules[@]}" "$@" \
+    "$dir"/libs/*.jar "$dir/probe.jar" 2>"$out.log" || { tail -20 "$out.log"; return 1; }
+  echo "Shrunk jar: $(du -h "$out" | cut -f1)"
+  java -cp "$out" dev.autumn852.kit.core.probe.ClaudeProbe 2>&1 | head -8
+  return "${PIPESTATUS[0]}"
+}
+
+if [ -n "${PROBE_VARIANTS:-}" ]; then
+  # Diagnosis only: try extra rule sets and report which ones work. Never fails the build.
+  for v in tools/probe-variants/*.pro; do
+    echo "=== Variant $(basename "$v")"
+    shrink_and_run "$dir/variant.jar" --pg-conf "$v" && echo "=== $(basename "$v"): WORKS" || echo "=== $(basename "$v"): fails"
+  done
+fi
+echo "=== Rules as shipped"
+shrink_and_run "$dir/shrunk.jar"
