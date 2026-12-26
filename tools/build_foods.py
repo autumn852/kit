@@ -7,7 +7,6 @@ where portions is "description=grams" joined with "|". USDA data is public domai
 """
 import csv, sys, os, re, collections
 
-ENERGY, PROTEIN, FAT, CARBS = {"1008", "2047", "2048"}, "1003", "1004", "1005"
 
 def main(src_dir, out_path):
     csv.field_size_limit(10**8)
@@ -18,6 +17,27 @@ def main(src_dir, out_path):
                     yield from csv.DictReader(f)
                 return
         raise SystemExit(f"{name} not found under {src_dir}")
+
+    # Find the nutrient ids by name, so the script doesn't depend on one release's numbering.
+    energy, protein, fat, carbs = set(), set(), set(), set()
+    for r in rows("nutrient.csv"):
+        r = {k.lstrip("\ufeff"): v for k, v in r.items()}
+        name, unit = (r.get("name") or "").strip().lower(), (r.get("unit_name") or "").strip().upper()
+        nid = (r.get("id") or "").strip()
+        if name.startswith("energy") and unit == "KCAL":
+            energy.add(nid)
+        elif name == "protein":
+            protein.add(nid)
+        elif name == "total lipid (fat)":
+            fat.add(nid)
+        elif name == "carbohydrate, by difference":
+            carbs.add(nid)
+    print("nutrient ids:", energy, protein, fat, carbs)
+    for name in ("food_nutrient.csv", "food_portion.csv", "nutrient.csv"):
+        for i, r in enumerate(rows(name)):
+            print(name, dict(list(r.items())[:8]))
+            if i >= 1:
+                break
 
     foods = {}
     for r in rows("food.csv"):
@@ -31,10 +51,10 @@ def main(src_dir, out_path):
         if fid not in foods:
             continue
         n = r["nutrient_id"]
-        key = "kcal" if n in ENERGY else {PROTEIN: "p", FAT: "f", CARBS: "c"}.get(n)
-        if key and r["amount"]:
-            if key == "kcal" and "kcal" in nut[fid] and n != "1008":
-                continue  # prefer the plain energy value
+        key = "kcal" if n in energy else "p" if n in protein else "f" if n in fat else "c" if n in carbs else None
+        if key and r.get("amount"):
+            if key in nut[fid]:
+                continue
             nut[fid][key] = float(r["amount"])
 
     portions = collections.defaultdict(list)
