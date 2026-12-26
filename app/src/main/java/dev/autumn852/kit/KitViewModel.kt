@@ -269,7 +269,12 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
         val since = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
         val rows = dao.sinceOnce(since)
         val events = rows.map { RecapEvent(it.careKind, it.timeMillis, it.credit ?: 1.0, if (it.careKind == CareKind.MOVE) it.calories ?: 0 else 0) }
-        val loggedDeficit = balance.value.filter { it.meals >= 2 }.sumOf { it.deficit }
+        val today = Instant.now().atZone(zone).toLocalDate()
+        val loggedDeficit = baseBurn(s)?.let { base ->
+            Balance.days(rows.map { BalanceEntry(it.careKind, it.timeMillis, it.calories ?: 0) }, base, s.exerciseShare, zone,
+                (6 downTo 0).map { today.minusDays(it.toLong()) })
+                .filter { it.meals >= 2 }.sumOf { it.deficit }
+        }
         val points = WeightTrend.trend(weightDao.allOnce().map { WeightEntry(it.timeMillis, it.kg) })
         val info = trailInfo(points, s, System.currentTimeMillis())
         WeeklyRecap.build(
@@ -279,7 +284,7 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
             weeklyChangeKg = WeightTrend.weeklyChangeKg(points),
             hideWeight = s.trailHideNumber,
             trailProgress = info.progress.takeIf { info.hasGoal },
-            weeklyDeficit = loggedDeficit.takeIf { s.goals.showNumbers },
+            weeklyDeficit = loggedDeficit?.takeIf { s.goals.showNumbers },
         )
     }
 
