@@ -124,6 +124,12 @@ class ClaudeService(apiKey: String, private val model: String = DEFAULT_MODEL) :
                 return ClaudeResult.Failed("Claude couldn't help just now (error ${e.statusCode()}).")
             } catch (e: AnthropicIoException) {
                 return ClaudeResult.Failed("Couldn't reach Claude. Check your connection.")
+            } catch (e: VirtualMachineError) {
+                throw e
+            } catch (e: Throwable) {
+                // Anything else (for example a reflection problem in a shrunk build) must never crash
+                // the app. The class name helps with fixing it.
+                return ClaudeResult.Failed("Something went wrong talking to Claude (${e.javaClass.simpleName}).")
             }
             when (response.stopReason().orElse(null)) {
                 BetaStopReason.END_TURN -> {

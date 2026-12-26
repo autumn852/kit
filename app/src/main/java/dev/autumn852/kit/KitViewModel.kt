@@ -189,8 +189,14 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun estimate(photo: File, note: String?): ClaudeResult<MealEstimate> = withContext(Dispatchers.IO) {
-        val c = claude() ?: return@withContext ClaudeResult.Failed("Add a Claude key in Settings to get estimates.")
-        c.estimateMeal(photo.readBytes(), note)
+        try {
+            val c = claude() ?: return@withContext ClaudeResult.Failed("Add a Claude key in Settings to get estimates.")
+            c.estimateMeal(photo.readBytes(), note)
+        } catch (e: VirtualMachineError) {
+            throw e
+        } catch (e: Throwable) {
+            ClaudeResult.Failed("Something went wrong talking to Claude (${e.javaClass.simpleName}).")
+        }
     }
 
     /**
@@ -201,10 +207,16 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
         val local = LocalGoalReader.read(answers)
         val chipsOnly = Onboarding.questions(foxName).all { q -> answers[q.id]?.let { it in q.chips } ?: true }
         if (chipsOnly) return@withContext local
-        val c = claude() ?: return@withContext local
-        when (val r = c.readGoals(answers, foxName)) {
-            is ClaudeResult.Ok -> r.value.copy(showNumbers = local.showNumbers)
-            is ClaudeResult.Failed -> local
+        try {
+            val c = claude() ?: return@withContext local
+            when (val r = c.readGoals(answers, foxName)) {
+                is ClaudeResult.Ok -> r.value.copy(showNumbers = local.showNumbers)
+                is ClaudeResult.Failed -> local
+            }
+        } catch (e: VirtualMachineError) {
+            throw e
+        } catch (e: Throwable) {
+            local
         }
     }
 
