@@ -23,15 +23,16 @@ def main(src_dir, out_path):
     for r in rows("nutrient.csv"):
         r = {k.lstrip("\ufeff"): v for k, v in r.items()}
         name, unit = (r.get("name") or "").strip().lower(), (r.get("unit_name") or "").strip().upper()
-        nid = (r.get("id") or "").strip()
+        # Survey foods (FNDDS) refer to nutrients by their old number (208 for energy), others by id.
+        ids = {(r.get("id") or "").strip(), (r.get("nutrient_nbr") or "").strip().split(".")[0]} - {""}
         if name.startswith("energy") and unit == "KCAL":
-            energy.add(nid)
+            energy |= ids
         elif name == "protein":
-            protein.add(nid)
+            protein |= ids
         elif name == "total lipid (fat)":
-            fat.add(nid)
+            fat |= ids
         elif name == "carbohydrate, by difference":
-            carbs.add(nid)
+            carbs |= ids
     print("nutrient ids:", energy, protein, fat, carbs)
     for name in ("food_nutrient.csv", "food_portion.csv", "nutrient.csv"):
         for i, r in enumerate(rows(name)):
@@ -72,6 +73,8 @@ def main(src_dir, out_path):
         if not desc or desc.lower() in ("quantity not specified", "unknown"):
             amount = (r.get("amount") or "").strip()
             mod = (r.get("modifier") or "").strip()
+            if mod.isdigit():
+                mod = ""
             desc = " ".join(x for x in (amount, mod) if x and x != "0")
         desc = re.sub(r"[\t|=]", " ", desc).strip()
         if desc and len(portions[fid]) < 6:
