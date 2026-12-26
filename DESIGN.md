@@ -123,8 +123,8 @@ launched on Android 11. Targets:
   client (meal estimates and goal parsing), export model. Unit tested on the JVM.
 - `:app` Android module: Room database of care events, DataStore for settings and goals, Android Keystore
   encryption for the API key, Compose UI, the fox drawn in Compose Canvas (original art).
-- Claude: official Anthropic Java SDK, model `claude-opus-5-6`, low effort, JSON schema structured
-  output. Roughly 1 to 2 US cents per meal photo. No server; the phone calls the API directly.
+- Claude: official Anthropic Java SDK, model `claude-sonnet-5-6`, low effort, JSON schema structured
+  output. About 1 US cent per meal photo. No server; the phone calls the API directly.
 - Build: GitHub Actions builds the signed release APK on every push to `main`. A fixed signing key means
   each new build installs over the old one without losing data.
 

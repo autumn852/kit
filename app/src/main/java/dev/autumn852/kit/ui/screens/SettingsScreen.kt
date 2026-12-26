@@ -135,7 +135,7 @@ fun SettingsScreen(vm: KitViewModel) {
 
         Section("Photo estimates") {
             Text(
-                "Kit uses Claude to estimate food from photos, about 1 to 2 cents per photo. The key is stored encrypted on this phone.",
+                "Kit uses Claude to estimate food from photos, about 1 cent per photo. The key is stored encrypted on this phone.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

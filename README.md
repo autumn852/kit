@@ -19,11 +19,10 @@ New versions install over the old one and keep all data, because every build is 
 
 ## Claude key
 
-Photo estimates and free-text onboarding answers use Claude (`claude-opus-5-6`, low effort, roughly 1 to 2
-US cents per photo). Create an API key in the Claude Console (https://platform.claude.com) and paste it
+Photo estimates and free-text onboarding answers use Claude (`claude-sonnet-5-6`, low effort, about 1 US cent
+per photo). Create an API key in the Claude Console (https://platform.claude.com) and paste it
 in Kit under Settings, Photo estimates, or on the first welcome screen ("Setting this up for someone?").
 The key is encrypted with the Android Keystore and never leaves the phone except to call the API.
-Claude Opus 5.6 needs 30-day data retention on the Console account, which is the default.
 
 Without a key everything still works: meals are logged without estimates, and onboarding uses the quick
 answers.

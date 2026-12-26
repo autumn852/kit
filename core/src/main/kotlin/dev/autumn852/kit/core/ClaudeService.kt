@@ -167,8 +167,8 @@ class ClaudeService(apiKey: String, private val model: String = DEFAULT_MODEL) :
     )
 
     companion object {
-        /** Needs 30-day data retention on the Claude account; most personal API accounts have it. */
-        const val DEFAULT_MODEL = "claude-opus-5-6"
+        /** Current Sonnet: plenty for meal photos and goal reading, at about half the cost of Opus. */
+        const val DEFAULT_MODEL = "claude-sonnet-5-6"
 
         private val MEAL_SYSTEM = """
             You estimate nutrition from a photo for a personal, self-care food log.
