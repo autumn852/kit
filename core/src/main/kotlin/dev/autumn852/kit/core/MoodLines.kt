@@ -60,6 +60,19 @@ object MoodLines {
         return options[Math.floorMod(seed, options.size)].replace("{name}", name)
     }
 
+    /** The first thing the fox says on a new day, before anything is logged. */
+    fun newDay(name: String, hour: Int, seed: Int): String {
+        val options = if (hour < 12) listOf(
+            "Good morning! It's a brand new day, and {name} is ready for breakfast with you.",
+            "Morning! {name} stretches and yawns. A fresh day, just for us.",
+            "{name} wakes up wagging. New day, clean slate. Breakfast and a drink?",
+        ) else listOf(
+            "A brand new day! {name} is happy to start it with you, whenever you're ready.",
+            "{name} has been waiting for you. Today's a fresh page. Something to eat or drink?",
+        )
+        return options[Math.floorMod(seed, options.size)].replace("{name}", name)
+    }
+
     /** Said right after a care action is logged. Every meal gets the same delight, whatever it was. */
     fun reaction(kind: CareKind, name: String, seed: Int): String {
         val options = when (kind) {

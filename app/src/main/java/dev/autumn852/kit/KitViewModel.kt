@@ -123,12 +123,27 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
     private val vault = app.keyVault
     private val zone: ZoneId get() = ZoneId.systemDefault()
 
-    /** Ticks once a minute so the fox's meters drift while the app is open. */
-    private val minuteTicker = flow {
-        while (true) {
-            emit(System.currentTimeMillis())
-            delay(60_000)
+    /** Bumped when the app comes back to the screen, so the date and the fox are read fresh. */
+    private val resumed = MutableStateFlow(0)
+
+    /**
+     * Ticks at the start of every minute so the meters drift and the day turns over at midnight while the
+     * app is open, and starts over (with an immediate tick) whenever the app is opened or resumed. A delay
+     * can run late while the phone sleeps, so waiting for the next tick alone isn't enough.
+     */
+    private val minuteTicker = resumed.flatMapLatest {
+        flow {
+            while (true) {
+                val now = System.currentTimeMillis()
+                emit(now)
+                delay(60_000 - now % 60_000 + 50)
+            }
         }
+    }
+
+    /** Called by the screen whenever the app is opened or comes back from the background. */
+    fun onAppResumed() {
+        resumed.value++
     }
 
     val settings: StateFlow<Settings?> = store.settings

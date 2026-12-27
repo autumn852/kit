@@ -66,4 +66,36 @@ class FoxEngineTest {
         val s = FoxEngine.state(emptyList(), Goals(), "Maple", at(12, 10), zone)
         assertTrue(s.line.contains("Maple"))
     }
+
+    @Test fun newDayStartsFreshButKeepsHistory() {
+        val goals = Goals()
+        // A very full Friday the 25th, ending late.
+        val yesterday = buildList {
+            listOf(8, 12, 18, 21).forEach { add(CareEvent(CareKind.MEAL, at(25, it))) }
+            (8..22).forEach { add(CareEvent(CareKind.WATER, at(25, it, 15))) }
+            listOf(10, 15, 20).forEach { add(CareEvent(CareKind.REST, at(25, it))) }
+            listOf(11, 17).forEach { add(CareEvent(CareKind.MOVE, at(25, it))) }
+        }
+        // Late on the 25th the fox is full from the day's care.
+        val lateYesterday = FoxEngine.needsAt(yesterday, goals, at(25, 22, 30), zone)
+        assertTrue(lateYesterday.getValue(Need.FED) > 80.0)
+
+        // Saturday morning: yesterday's care no longer fills today's meters.
+        val morning = FoxEngine.state(yesterday, goals, "Vixen", at(26, 8), zone)
+        // One waking hour (7 to 8 AM) of gentle drift from the morning baseline, nothing from yesterday.
+        val drifted = FoxEngine.MORNING.mapValues { (need, level) -> (level - FoxEngine.driftPerHour(need, goals)).coerceAtLeast(FoxEngine.FLOOR) }
+        morning.needs.forEach { (need, level) -> assertEquals("$need", drifted.getValue(need), level, 0.001) }
+        assertTrue("fed was ${morning.needs[Need.FED]}", morning.needs.getValue(Need.FED) < 45.0)
+        assertTrue(morning.line, morning.line.contains("new day") || morning.line.contains("Morning") || morning.line.contains("fresh day"))
+
+        // Breakfast fills today's bowl and the morning hello gives way to the usual lines.
+        val withBreakfast = yesterday + CareEvent(CareKind.MEAL, at(26, 8, 30))
+        val after = FoxEngine.state(withBreakfast, goals, "Vixen", at(26, 9), zone)
+        assertTrue(after.needs.getValue(Need.FED) > morning.needs.getValue(Need.FED) + 40.0)
+        assertTrue(!after.line.contains("new day"))
+
+        // Just after midnight the day has turned over too.
+        val midnight = FoxEngine.needsAt(yesterday, goals, at(26, 0, 5), zone)
+        assertEquals(FoxEngine.MORNING, midnight)
+    }
 }

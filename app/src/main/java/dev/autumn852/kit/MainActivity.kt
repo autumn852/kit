@@ -67,6 +67,15 @@ private val tabs = listOf(
 private fun KitRoot(vm: KitViewModel = viewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val s = settings
+    // Read the date fresh every time the app comes back, so a new day shows as a new day.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) vm.onAppResumed()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     // A Surface sets the text color for everything inside it, so text is readable in dark mode too.
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
         when {

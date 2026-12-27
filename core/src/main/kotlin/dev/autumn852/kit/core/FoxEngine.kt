@@ -13,7 +13,11 @@ data class FoxState(
 
 /**
  * Works out how the fox feels from the care log. Nothing is stored: the meters are replayed from the
- * last 48 hours of events every time, so the result is always consistent and easy to test.
+ * day's events every time, so the result is always consistent and easy to test.
+ *
+ * Every local day starts fresh: at midnight the meters go back to a morning baseline (rested, ready for
+ * breakfast and a drink), and only that day's care fills them. Yesterday's logs stay in history and
+ * count toward the week, but never make today's fox look already looked after.
  *
  * Each need drifts down only during waking hours (7 AM to 11 PM). The drift rate comes from the goal:
  * with a goal of G a day, each action refills 50 and the meter drops 50 x G / 16 per waking hour, so
@@ -26,15 +30,20 @@ object FoxEngine {
     const val WAKE_START_HOUR = 7
     const val WAKE_END_HOUR = 23
     private const val WAKING_HOURS = (WAKE_END_HOUR - WAKE_START_HOUR).toDouble()
-    private const val LOOKBACK_MS = 48L * 60 * 60 * 1000
+
+    /** How the fox wakes up each day: well rested, and ready for breakfast and a drink with her. */
+    val MORNING: Map<Need, Double> = mapOf(Need.FED to 45.0, Need.WATER to 45.0, Need.REST to 90.0, Need.PLAY to 55.0)
+
+    fun startOfDay(nowMillis: Long, zone: ZoneId): Long =
+        Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
     private const val BASE_REFILL = 50.0
 
     fun driftPerHour(need: Need, goals: Goals): Double =
         BASE_REFILL * goals.perDay(need).coerceAtLeast(1) / WAKING_HOURS
 
     fun needsAt(events: List<CareEvent>, goals: Goals, nowMillis: Long, zone: ZoneId): Map<Need, Double> {
-        val start = nowMillis - LOOKBACK_MS
-        val levels = Need.entries.associateWith { START_LEVEL }.toMutableMap()
+        val start = startOfDay(nowMillis, zone)
+        val levels = MORNING.toMutableMap()
         var t = start
         events.asSequence()
             .filter { it.timeMillis in start..nowMillis }
@@ -80,8 +89,13 @@ object FoxEngine {
         val mood = moodOf(needs, night)
         val day = Instant.ofEpochMilli(nowMillis).atZone(zone).dayOfYear
         val awayLong = lastEventMillis == null || nowMillis - lastEventMillis > 20L * 60 * 60 * 1000
-        val line = if (awayLong && !night) MoodLines.welcome(foxName, lastEventMillis == null, day)
-        else MoodLines.line(mood, foxName, day)
+        val nothingToday = events.none { it.timeMillis in startOfDay(nowMillis, zone)..nowMillis }
+        val line = when {
+            night -> MoodLines.line(mood, foxName, day)
+            awayLong -> MoodLines.welcome(foxName, lastEventMillis == null, day)
+            nothingToday -> MoodLines.newDay(foxName, Instant.ofEpochMilli(nowMillis).atZone(zone).hour, day)
+            else -> MoodLines.line(mood, foxName, day)
+        }
         return FoxState(needs, mood, line)
     }
 

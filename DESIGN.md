@@ -151,3 +151,9 @@ launched on Android 11. Targets:
 
 Weekly insights, fasting timer, weight, home-screen widget, more fox
 animations and outfits.
+
+## Each day starts fresh (Dec 27)
+At local midnight the fox's meters go back to a morning baseline (rested, ready for breakfast and a
+drink) and only that day's care fills them. Until the first log of the day the fox says a "new day"
+hello. Yesterday's logs stay in history, the 7-day balance and the weekly recap. The app re-reads the
+clock whenever it is opened or resumed, and ticks on each minute boundary while open.
