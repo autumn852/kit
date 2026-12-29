@@ -94,8 +94,8 @@ class FoxEngineTest {
         assertTrue(after.needs.getValue(Need.FED) > morning.needs.getValue(Need.FED) + 40.0)
         assertTrue(!after.line.contains("new day"))
 
-        // Just after midnight the day has turned over too.
-        val midnight = FoxEngine.needsAt(yesterday, goals, at(26, 0, 5), zone)
-        assertEquals(FoxEngine.MORNING, midnight)
+        // Just after the 4 AM day start the day has turned over too.
+        val early = FoxEngine.needsAt(yesterday, goals, at(26, 4, 5), zone)
+        assertEquals(FoxEngine.MORNING, early)
     }
 }

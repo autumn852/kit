@@ -51,6 +51,7 @@ fun DebugSection(vm: KitViewModel, onExport: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val warmth by vm.warmth.collectAsStateWithLifecycle()
     var claudeResult by remember { mutableStateOf<String?>(null) }
+    var dayCheck by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     var recap by remember { mutableStateOf<List<RecapCard>?>(null) }
     var permissions by remember { mutableStateOf(false) }
@@ -69,6 +70,8 @@ fun DebugSection(vm: KitViewModel, onExport: () -> Unit) {
                 scope.launch { claudeResult = vm.testClaude(); testing = false }
             }, enabled = !testing, modifier = Modifier.fillMaxWidth()) { Text(if (testing) "Testing..." else "Test Claude connection") }
             claudeResult?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            OutlinedButton(onClick = { scope.launch { dayCheck = vm.dayCheck() } }, modifier = Modifier.fillMaxWidth()) { Text("Day check") }
+            dayCheck?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             OutlinedButton(onClick = { scope.launch { recap = vm.weeklyRecap() } }, modifier = Modifier.fillMaxWidth()) { Text("Show this week's recap") }
             OutlinedButton(onClick = { permissions = true }, modifier = Modifier.fillMaxWidth()) { Text("Check phone permissions") }
             OutlinedButton(onClick = { vm.forceReinstall() }, modifier = Modifier.fillMaxWidth()) { Text("Reinstall the latest version") }

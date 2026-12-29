@@ -60,6 +60,16 @@ object MoodLines {
         return options[Math.floorMod(seed, options.size)].replace("{name}", name)
     }
 
+    /** After she says good night. */
+    fun goodnight(name: String, seed: Int): String {
+        val options = listOf(
+            "{name} is tucked in and fast asleep. Thank you for today. See you tomorrow for a brand new day.",
+            "Goodnight! {name} curls up with a happy sigh. Tomorrow is a fresh page.",
+            "Shh, {name} is dreaming. Today is done, and you did good. Sleep well.",
+        )
+        return options[Math.floorMod(seed, options.size)].replace("{name}", name)
+    }
+
     /** The first thing the fox says on a new day, before anything is logged. */
     fun newDay(name: String, hour: Int, seed: Int): String {
         val options = if (hour < 12) listOf(

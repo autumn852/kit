@@ -29,12 +29,12 @@ object WeeklyRecap {
         cards += RecapCard("Your week with $foxName", foxName, "Let's look back at the good stuff.")
 
         val meals = events.count { it.kind == CareKind.MEAL || it.kind == CareKind.SNACK }
-        if (meals > 0) cards += RecapCard("You logged", "$meals ${if (meals == 1) "meal" else "meals"}", "Every one of them fed you both.", meals)
+        if (meals > 0) cards += RecapCard("This week you logged", "$meals ${if (meals == 1) "meal" else "meals"}", "Every one of them fed you both.", meals)
 
         val drinks = events.filter { it.kind == CareKind.WATER }.sumOf { it.credit }
         if (drinks >= 1.0) {
             val n = drinks.toInt()
-            cards += RecapCard("You and $foxName had", "$n ${if (n == 1) "drink" else "drinks"}", "Gulp gulp. Two very happy throats.", n)
+            cards += RecapCard("This week you and $foxName had", "$n ${if (n == 1) "drink" else "drinks"}", "Gulp gulp. Two very happy throats.", n)
         }
 
         val rest = events.count { it.kind == CareKind.REST || it.kind == CareKind.SLEEP }
@@ -44,7 +44,7 @@ object WeeklyRecap {
                 rest.takeIf { it > 0 }?.let { "$it ${if (it == 1) "rest" else "rests"}" },
                 move.takeIf { it > 0 }?.let { "$it ${if (it == 1) "walk or stretch" else "walks and stretches"}" },
             )
-            cards += RecapCard("You made time for", parts.joinToString(" and "), "Resting and moving are care too.", rest + move)
+            cards += RecapCard("This week you made time for", parts.joinToString(" and "), "Resting and moving are care too.", rest + move)
         }
 
         val burned = events.sumOf { it.burned }
@@ -55,7 +55,7 @@ object WeeklyRecap {
         }
 
         if (events.isNotEmpty()) {
-            val best = events.groupBy { Instant.ofEpochMilli(it.timeMillis).atZone(zone).dayOfWeek }.maxBy { it.value.size }
+            val best = events.groupBy { DayClock.dayOf(it.timeMillis, zone).dayOfWeek }.maxBy { it.value.size }
             val day = best.key.getDisplayName(TextStyle.FULL, Locale.getDefault())
             cards += RecapCard("Your coziest day was", day, "$foxName still talks about it.")
         }

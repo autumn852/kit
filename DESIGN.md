@@ -157,3 +157,9 @@ At local midnight the fox's meters go back to a morning baseline (rested, ready 
 drink) and only that day's care fills them. Until the first log of the day the fox says a "new day"
 hello. Yesterday's logs stay in history, the 7-day balance and the weekly recap. The app re-reads the
 clock whenever it is opened or resumed, and ticks on each minute boundary while open.
+
+## Day boundary and bedtime (Dec 29)
+A day runs 4 AM to 4 AM local time (DayClock), so late-night snacks count toward the evening. "Good night,
+{fox}" (Fox tab in the evening, and the Rest sheet) logs a sleep, puts the fox to sleep and closes the
+day: anything logged after it starts the next day. The fox stays asleep until a log, daytime the next
+day, or ten hours. Today, the fox, the 7-day balance and the recap all use the same days.

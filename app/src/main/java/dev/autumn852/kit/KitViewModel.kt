@@ -55,6 +55,7 @@ import java.time.Instant
 import java.time.LocalDate
 import dev.autumn852.kit.core.RecapCard
 import dev.autumn852.kit.core.Balance
+import dev.autumn852.kit.core.DayClock
 import dev.autumn852.kit.core.BalanceEntry
 import dev.autumn852.kit.core.DayBalance
 import dev.autumn852.kit.core.Exercise
@@ -114,6 +115,9 @@ data class WelcomeInfo(val foxName: String, val calorieTarget: Int?)
 
 data class WarmthInfo(val warmth: Int, val unlocked: List<Accessory>, val next: Accessory?)
 
+/** Stop work 5 s after the screen goes away, and never show a cached value when it comes back. */
+private val FRESH = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000, replayExpirationMillis = 0)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class KitViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as KitApp
@@ -154,16 +158,16 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
         .distinctUntilChanged()
 
     private val recent = windowStart.flatMapLatest { dao.since(it) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, FRESH, emptyList())
 
     val fox: StateFlow<FoxState?> = combine(recent, settings, minuteTicker, dao.lastTime()) { events, s, now, last ->
         if (s == null) null
-        else FoxEngine.state(events.map { it.toEvent() }, s.goals, s.foxName, now, zone, last)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        else FoxEngine.state(events.map { it.toEvent() }, s.goals, s.foxName, now, zone, last, s.bedtimeMillis)
+    }.stateIn(viewModelScope, FRESH, null)
 
     val today: StateFlow<TodayInfo> = combine(recent, minuteTicker, settings) { events, now, s ->
-        val start = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
-        val list = events.filter { it.timeMillis >= start }
+        // The current day runs from 4 AM (or from bedtime, if she said good night) until now.
+        val list = DayClock.today(events, { it.timeMillis }, now, zone, s?.bedtimeMillis)
         val burn = list.filter { it.careKind == CareKind.MOVE }.sumOf { it.calories ?: 0 }
         TodayInfo(
             entries = list,
@@ -176,30 +180,28 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
             carbsG = list.sumOf { it.carbsG ?: 0 },
             fatG = list.sumOf { it.fatG ?: 0 },
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayInfo(emptyList(), emptyMap(), 0.0, 0, proteinG = 0, carbsG = 0, fatG = 0))
+    }.stateIn(viewModelScope, FRESH, TodayInfo(emptyList(), emptyMap(), 0.0, 0, proteinG = 0, carbsG = 0, fatG = 0))
 
     /** Yesterday's number of logs, for the "fresh page" forgiveness line. */
     private val yesterdayCount = combine(recent, minuteTicker) { events, now ->
-        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val start = today.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val end = today.atStartOfDay(zone).toInstant().toEpochMilli()
-        events.count { it.timeMillis in start until end }
+        val yesterday = DayClock.dayOf(now, zone).minusDays(1)
+        events.count { DayClock.dayOf(it.timeMillis, zone) == yesterday }
     }
 
     val forgiveness: StateFlow<String?> = combine(settings, today, yesterdayCount, dao.lastTime(), minuteTicker) { s, t, y, last, now ->
         if (s == null) null
         else Forgiveness.line(s.foxName, now, zone, last, y, s.goals, t.calories, Instant.ofEpochMilli(now).atZone(zone).dayOfYear)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.stateIn(viewModelScope, FRESH, null)
 
     val weights: StateFlow<List<TrendPoint>> = weightDao.all()
         .map { list -> WeightTrend.trend(list.map { WeightEntry(it.timeMillis, it.kg) }) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, FRESH, emptyList())
 
     val warmth: StateFlow<WarmthInfo> = dao.counts().map { rows ->
         val counts = rows.mapNotNull { r -> runCatching { CareKind.valueOf(r.kind) to r.n }.getOrNull() }.toMap()
         val w = FoxEngine.warmth(counts)
         WarmthInfo(w, FoxEngine.unlocked(w), FoxEngine.nextUnlock(w))
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WarmthInfo(0, emptyList(), Accessory.SCARF))
+    }.stateIn(viewModelScope, FRESH, WarmthInfo(0, emptyList(), Accessory.SCARF))
 
     // ---- Trail day: weekly weigh-in as a walk to the lookout ----
 
@@ -226,7 +228,7 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
 
     val trail: StateFlow<TrailInfo?> = combine(weights, settings, minuteTicker) { pts, s, now ->
         s?.let { trailInfo(pts, it, now) }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.stateIn(viewModelScope, FRESH, null)
 
     private val _lookout = MutableStateFlow<LookoutInfo?>(null)
     val lookout: StateFlow<LookoutInfo?> = _lookout.asStateFlow()
@@ -284,7 +286,7 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
         val since = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
         val rows = dao.sinceOnce(since)
         val events = rows.map { RecapEvent(it.careKind, it.timeMillis, it.credit ?: 1.0, if (it.careKind == CareKind.MOVE) it.calories ?: 0 else 0) }
-        val today = Instant.now().atZone(zone).toLocalDate()
+        val today = DayClock.dayOf(System.currentTimeMillis(), zone)
         val loggedDeficit = baseBurn(s)?.let { base ->
             Balance.days(rows.map { BalanceEntry(it.careKind, it.timeMillis, it.calories ?: 0) }, base, s.exerciseShare, zone,
                 (6 downTo 0).map { today.minusDays(it.toLong()) })
@@ -530,12 +532,12 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
     val balance: StateFlow<List<DayBalance>> = combine(weekWindow.flatMapLatest { dao.since(it) }, settings, weights) { events, s, _ ->
         if (s == null) return@combine emptyList()
         val base = baseBurn(s) ?: return@combine emptyList()
-        val today = Instant.now().atZone(zone).toLocalDate()
+        val today = DayClock.dayOf(System.currentTimeMillis(), zone)
         Balance.days(
             events.map { BalanceEntry(it.careKind, it.timeMillis, it.calories ?: 0) },
             base, s.exerciseShare, zone, (6 downTo 0).map { today.minusDays(it.toLong()) },
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.stateIn(viewModelScope, FRESH, emptyList())
 
     /** What she did and for how long: Claude reads it when there's a key, otherwise the built-in reader. */
     suspend fun readExercise(text: String): ExerciseGuess = withContext(Dispatchers.IO) {
@@ -578,6 +580,46 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { store.setExerciseShare(share) }
     }
 
+    // ---- Bedtime ----
+
+    /** Good night: logs a sleep, puts the fox to bed and closes the day, so the next open is a fresh day. */
+    suspend fun sayGoodnight(): Long {
+        val now = System.currentTimeMillis()
+        val id = dao.insert(CareEntity(kind = CareKind.SLEEP.name, timeMillis = now - 1))
+        store.setBedtime(now)
+        _reaction.value = null
+        return id
+    }
+
+    /** Undo good night. */
+    fun undoGoodnight(sleepId: Long) {
+        viewModelScope.launch {
+            dao.delete(sleepId)
+            store.setBedtime(null)
+        }
+    }
+
+    /** For the debug tools: what the app thinks today is, and why. */
+    suspend fun dayCheck(): String = withContext(Dispatchers.IO) {
+        val s = settings.value
+        val now = System.currentTimeMillis()
+        val start = DayClock.currentDayStart(now, zone, s?.bedtimeMillis)
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
+        fun show(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).format(fmt)
+        val recentRows = dao.sinceOnce(now - 4L * 24 * 60 * 60 * 1000)
+        val byDay = recentRows.groupBy { DayClock.dayOf(it.timeMillis, zone) }.toSortedMap()
+        buildString {
+            appendLine("Version ${dev.autumn852.kit.BuildConfig.VERSION_NAME}")
+            appendLine("Time zone ${zone.id}")
+            appendLine("Now ${show(now)}")
+            appendLine("Today started ${show(start)}" + if (s?.bedtimeMillis != null && start == s.bedtimeMillis) " (good night)" else "")
+            appendLine("Today: ${today.value.counts[CareKind.MEAL] ?: 0} meals, ${today.value.entries.size} logs on screen")
+            byDay.forEach { (day, rows) ->
+                appendLine("$day: ${rows.count { it.careKind == CareKind.MEAL }} meals, ${rows.size} logs")
+            }
+        }.trim()
+    }
+
     // ---- Debug tools ----
 
     suspend fun testClaude(): String = withContext(Dispatchers.IO) {
@@ -618,7 +660,7 @@ class KitViewModel(application: Application) : AndroidViewModel(application) {
         list.distinctBy { it.foodName!!.lowercase() }.take(12).map {
             MealEstimate(true, it.foodName!!, it.calories ?: 0, it.proteinG ?: 0, it.carbsG ?: 0, it.fatG ?: 0, "high")
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.stateIn(viewModelScope, FRESH, emptyList())
 
     private var foodDb: FoodDb? = null
 

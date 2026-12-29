@@ -99,6 +99,15 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
         }
     }
 
+    fun goodnight() {
+        scope.launch {
+            val id = vm.sayGoodnight()
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar("${s.foxName} is tucked in. Tomorrow starts fresh.", actionLabel = "Not yet", duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) vm.undoGoodnight(id)
+        }
+    }
+
     fun quickLog(kind: CareKind, message: String) {
         scope.launch {
             val id = vm.log(kind)
@@ -208,6 +217,15 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CareButton("Rest", CareKind.REST.icon(), Modifier.weight(1f)) { restSheet = true }
             CareButton("Move", CareKind.MOVE.icon(), Modifier.weight(1f)) { moveSheet = true }
+        }
+
+        // Good night: puts the fox to bed and closes the day. Shown in the evening and at night.
+        val hour = java.time.LocalTime.now().hour
+        val asleep = f.mood == dev.autumn852.kit.core.Mood.COZY && s.bedtimeMillis != null &&
+            System.currentTimeMillis() - s.bedtimeMillis < 10L * 60 * 60 * 1000
+        if (!asleep && (hour >= 18 || hour < 4)) {
+            Spacer(Modifier.height(12.dp))
+            CareButton("Good night, ${s.foxName}", CareKind.SLEEP.icon(), Modifier.fillMaxWidth()) { goodnight() }
         }
 
         if (warmth.unlocked.isNotEmpty()) {
@@ -325,7 +343,17 @@ fun FoxScreen(vm: KitViewModel, snackbar: SnackbarHostState, onMeal: () -> Unit)
                     quickLog(CareKind.REST, "Break logged")
                 }
                 Spacer(Modifier.height(12.dp))
-                CareButton("A good sleep", CareKind.SLEEP.icon(), Modifier.fillMaxWidth()) {
+                CareButton("Good night, ${s.foxName}", CareKind.SLEEP.icon(), Modifier.fillMaxWidth()) {
+                    restSheet = false
+                    goodnight()
+                }
+                Text(
+                    "Puts ${s.foxName} to bed and wraps up today, so tomorrow starts fresh.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
+                )
+                CareButton("I slept well", CareKind.SLEEP.icon(), Modifier.fillMaxWidth()) {
                     restSheet = false
                     quickLog(CareKind.SLEEP, "Sleep logged")
                 }

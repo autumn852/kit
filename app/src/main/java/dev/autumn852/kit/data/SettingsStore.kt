@@ -41,6 +41,8 @@ data class Settings(
     val baseActivity: Activity?,
     /** How much of logged exercise counts toward the day's burn. Burn estimates run high, so half by default. */
     val exerciseShare: Double,
+    /** When she last said good night. It closes the day early, and the fox sleeps until morning. */
+    val bedtimeMillis: Long? = null,
 ) {
     fun credit(drink: Drink): Double = drinkCredits[drink] ?: drink.credit
 
@@ -69,6 +71,7 @@ class SettingsStore(private val context: Context) {
         val trailDone = stringPreferencesKey("trail_done_week")
         val baseActivity = stringPreferencesKey("base_activity")
         val exerciseShare = androidx.datastore.preferences.core.doublePreferencesKey("exercise_share")
+        val bedtime = androidx.datastore.preferences.core.longPreferencesKey("bedtime")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { p ->
@@ -93,7 +96,12 @@ class SettingsStore(private val context: Context) {
             trailDoneWeek = p[Keys.trailDone]?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
             baseActivity = p[Keys.baseActivity]?.let { n -> Activity.entries.firstOrNull { it.name == n } },
             exerciseShare = p[Keys.exerciseShare] ?: 0.5,
+            bedtimeMillis = p[Keys.bedtime],
         )
+    }
+
+    suspend fun setBedtime(millis: Long?) {
+        context.dataStore.edit { if (millis == null) it.remove(Keys.bedtime) else it[Keys.bedtime] = millis }
     }
 
     suspend fun setBaseActivity(a: Activity) {

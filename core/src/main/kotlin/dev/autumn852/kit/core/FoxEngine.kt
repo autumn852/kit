@@ -34,15 +34,15 @@ object FoxEngine {
     /** How the fox wakes up each day: well rested, and ready for breakfast and a drink with her. */
     val MORNING: Map<Need, Double> = mapOf(Need.FED to 45.0, Need.WATER to 45.0, Need.REST to 90.0, Need.PLAY to 55.0)
 
-    fun startOfDay(nowMillis: Long, zone: ZoneId): Long =
-        Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+    fun startOfDay(nowMillis: Long, zone: ZoneId, bedtimeMillis: Long? = null): Long =
+        DayClock.currentDayStart(nowMillis, zone, bedtimeMillis)
     private const val BASE_REFILL = 50.0
 
     fun driftPerHour(need: Need, goals: Goals): Double =
         BASE_REFILL * goals.perDay(need).coerceAtLeast(1) / WAKING_HOURS
 
-    fun needsAt(events: List<CareEvent>, goals: Goals, nowMillis: Long, zone: ZoneId): Map<Need, Double> {
-        val start = startOfDay(nowMillis, zone)
+    fun needsAt(events: List<CareEvent>, goals: Goals, nowMillis: Long, zone: ZoneId, bedtimeMillis: Long? = null): Map<Need, Double> {
+        val start = startOfDay(nowMillis, zone, bedtimeMillis)
         val levels = MORNING.toMutableMap()
         var t = start
         events.asSequence()
@@ -83,14 +83,17 @@ object FoxEngine {
         nowMillis: Long,
         zone: ZoneId,
         lastEventMillis: Long? = events.maxOfOrNull { it.timeMillis },
+        bedtimeMillis: Long? = null,
     ): FoxState {
-        val needs = needsAt(events, goals, nowMillis, zone)
-        val night = isNight(nowMillis, zone)
+        val needs = needsAt(events, goals, nowMillis, zone, bedtimeMillis)
+        val asleep = DayClock.asleep(nowMillis, zone, bedtimeMillis, lastEventMillis)
+        val night = isNight(nowMillis, zone) || asleep
         val mood = moodOf(needs, night)
         val day = Instant.ofEpochMilli(nowMillis).atZone(zone).dayOfYear
         val awayLong = lastEventMillis == null || nowMillis - lastEventMillis > 20L * 60 * 60 * 1000
-        val nothingToday = events.none { it.timeMillis in startOfDay(nowMillis, zone)..nowMillis }
+        val nothingToday = events.none { it.timeMillis in startOfDay(nowMillis, zone, bedtimeMillis)..nowMillis }
         val line = when {
+            asleep -> MoodLines.goodnight(foxName, day)
             night -> MoodLines.line(mood, foxName, day)
             awayLong -> MoodLines.welcome(foxName, lastEventMillis == null, day)
             nothingToday -> MoodLines.newDay(foxName, Instant.ofEpochMilli(nowMillis).atZone(zone).hour, day)

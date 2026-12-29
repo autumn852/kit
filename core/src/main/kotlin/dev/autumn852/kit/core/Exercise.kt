@@ -113,7 +113,7 @@ object Balance {
         zone: ZoneId,
         days: List<LocalDate>,
     ): List<DayBalance> {
-        val byDay = entries.groupBy { Instant.ofEpochMilli(it.timeMillis).atZone(zone).toLocalDate() }
+        val byDay = entries.groupBy { DayClock.dayOf(it.timeMillis, zone) }
         return days.map { d ->
             val list = byDay[d].orEmpty()
             val exercise = list.filter { it.kind == CareKind.MOVE }.sumOf { it.calories }
